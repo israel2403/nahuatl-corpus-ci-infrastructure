@@ -1,0 +1,13 @@
+Vagrant.configure("2") do |config|
+  config.vm.box = "rocky9-ci"
+  config.vm.hostname = "nahuatl-k8s"
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider :libvirt do |libvirt|
+    libvirt.driver = "kvm"
+    libvirt.management_network_name = "vagrant-libvirt"
+    libvirt.cpus = 4
+    libvirt.memory = 8192
+    libvirt.machine_virtual_size = 80
+  end
+end

@@ -1,0 +1,6 @@
+*.box
+.vagrant/
+docker/.env
+docker/.env.*
+!docker/.env.example
+backups/

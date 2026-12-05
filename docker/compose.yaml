@@ -1,0 +1,157 @@
+name: nahuatl-ci
+
+x-client-env: &client-env
+  DOCKER_TLS_VERIFY: "1"
+  DOCKER_CERT_PATH: /certs/client
+  TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE: /var/run/docker.sock
+
+x-dind: &dind
+  image: docker:28-dind
+  privileged: true
+  restart: unless-stopped
+  environment:
+    DOCKER_TLS_CERTDIR: /certs
+  healthcheck:
+    test: ["CMD-SHELL", "docker --host=tcp://localhost:2376 --tlsverify --tlscacert=/certs/client/ca.pem --tlscert=/certs/client/cert.pem --tlskey=/certs/client/key.pem info >/dev/null 2>&1"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 30s
+
+services:
+  jenkins-controller:
+    build: ./jenkins-controller
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: -Xms256m -Xmx1536m -Djenkins.install.runSetupWizard=false
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/casc/jenkins.yaml
+      JENKINS_ADMIN_ID: ${JENKINS_ADMIN_ID:?Set JENKINS_ADMIN_ID}
+      DOCKERHUB_TOKEN: ${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?Set JENKINS_ADMIN_PASSWORD}
+      JENKINS_AGENT_NAME: ${JENKINS_AGENT_NAME:?Set JENKINS_AGENT_NAME}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    networks: [jenkins, staging-jenkins]
+
+  jenkins-dind:
+    <<: *dind
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:jenkins-dind
+    volumes:
+      - jenkins-docker-certs:/certs
+      - jenkins-docker-data:/var/lib/docker
+    networks: [jenkins]
+
+  jenkins-agent:
+    profiles: [workers]
+    build: ./jenkins-agent
+    init: true
+    restart: unless-stopped
+    environment:
+      <<: *client-env
+      JENKINS_URL: http://jenkins-controller:8080/
+      JENKINS_AGENT_NAME: ${JENKINS_AGENT_NAME}
+      JENKINS_SECRET: ${JENKINS_AGENT_SECRET}
+      JENKINS_WEB_SOCKET: "true"
+      DOCKER_HOST: tcp://jenkins-dind:2376
+      TESTCONTAINERS_HOST_OVERRIDE: jenkins-dind
+    volumes:
+      - jenkins-docker-certs:/certs:ro
+      - jenkins-agent-work:/home/jenkins/agent
+      - jenkins-maven-cache:/home/jenkins/.m2
+    depends_on:
+      jenkins-dind:
+        condition: service_healthy
+      jenkins-controller:
+        condition: service_started
+    networks: [jenkins]
+  jenkins-staging-agent:
+    profiles: [staging]
+    build: ./jenkins-staging-agent
+    init: true
+    restart: unless-stopped
+    environment:
+      JENKINS_URL: http://jenkins-controller:8080/
+      JENKINS_AGENT_NAME: nahuatl-staging-deploy
+      JENKINS_WEB_SOCKET: "true"
+      JENKINS_AGENT_WORKDIR: /home/jenkins/agent
+    env_file:
+      - .env.staging-agent
+    volumes:
+      - jenkins-staging-agent-work:/home/jenkins/agent
+    depends_on:
+      jenkins-controller:
+        condition: service_started
+    networks: [jenkins]
+  github-dind:
+    <<: *dind
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:github-dind
+    volumes:
+      - github-docker-certs:/certs
+      - github-docker-data:/var/lib/docker
+    networks: [github]
+
+  github-runner:
+    profiles: [workers]
+    build:
+      context: ./github-runner
+      args:
+        RUNNER_VERSION: ${RUNNER_VERSION}
+        RUNNER_SHA256: ${RUNNER_SHA256}
+    init: true
+    restart: unless-stopped
+    environment:
+      <<: *client-env
+      GITHUB_URL: ${GITHUB_URL}
+      RUNNER_TOKEN: ${RUNNER_TOKEN}
+      RUNNER_NAME: ${RUNNER_NAME}
+      RUNNER_LABELS: ${RUNNER_LABELS}
+      DOCKER_HOST: tcp://github-dind:2376
+      TESTCONTAINERS_HOST_OVERRIDE: github-dind
+    volumes:
+      - github-docker-certs:/certs:ro
+      - github-runner-work:/home/runner/_work
+      - github-maven-cache:/home/runner/.m2
+    depends_on:
+      github-dind:
+        condition: service_healthy
+    networks: [github, jenkins]
+
+  github-staging-runner:
+    profiles: [staging-actions]
+    build:
+      context: ./github-runner
+      args:
+        RUNNER_VERSION: ${RUNNER_VERSION}
+        RUNNER_SHA256: ${RUNNER_SHA256}
+    init: true
+    restart: unless-stopped
+    environment:
+      GITHUB_URL: https://github.com/israel2403/identity-service
+      RUNNER_NAME: nahuatl-staging-actions
+      RUNNER_LABELS: nahuatl-staging
+    env_file:
+      - .env.staging-runner
+    networks: [staging-jenkins]
+
+networks:
+  jenkins:
+  github:
+  staging-jenkins:
+
+volumes:
+  jenkins-home:
+  jenkins-docker-certs:
+  jenkins-docker-data:
+  jenkins-agent-work:
+  jenkins-maven-cache:
+  github-docker-certs:
+  github-docker-data:
+  github-runner-work:
+  github-maven-cache:
+  jenkins-staging-agent-work:

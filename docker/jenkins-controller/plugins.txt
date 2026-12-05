@@ -1,0 +1,10 @@
+workflow-aggregator
+git
+credentials-binding
+junit
+configuration-as-code
+timestamper
+dark-theme
+job-dsl
+pipeline-stage-view:2.41
+role-strategy

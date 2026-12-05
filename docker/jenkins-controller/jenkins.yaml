@@ -1,0 +1,129 @@
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "dockerhub-identity-service"
+              description: "Docker Hub publishing managed by JCasC"
+              username: "israelhf24"
+              password: "${DOCKERHUB_TOKEN}"
+jenkins:
+  systemMessage: "Managed by Jenkins Configuration as Code"
+  numExecutors: 0
+  mode: EXCLUSIVE
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    roleBased:
+      roles:
+        global:
+          - name: administrator
+            permissions: ["Overall/Administer"]
+            entries:
+              - user: "${JENKINS_ADMIN_ID}"
+          - name: automation
+            permissions: ["Overall/Read"]
+            entries:
+              - user: gha-ci
+              - user: gha-staging
+              - user: staging-artifact-reader
+        items:
+          - name: ci-trigger
+            pattern: "^identity-service-ci$"
+            permissions: ["Job/Read", "Job/Build"]
+            entries:
+              - user: gha-ci
+          - name: ci-artifact-reader
+            pattern: "^identity-service-ci$"
+            permissions: ["Job/Read"]
+            entries:
+              - user: staging-artifact-reader
+          - name: staging-folder-reader
+            pattern: "^staging$"
+            permissions: ["Job/Read"]
+            entries:
+              - user: gha-staging
+          - name: staging-trigger
+            pattern: "^staging/identity-service-promote$"
+            permissions: ["Job/Read", "Job/Build"]
+            entries:
+              - user: gha-staging
+  nodes:
+    - permanent:
+        name: "${JENKINS_AGENT_NAME}"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 1
+        labelString: "nahuatl-maven"
+        mode: EXCLUSIVE
+        launcher:
+          inbound:
+            webSocket: true
+    - permanent:
+        name: "nahuatl-staging-deploy"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 1
+        labelString: "nahuatl-staging-deploy"
+        mode: EXCLUSIVE
+        launcher:
+          inbound:
+            webSocket: true
+unclassified:
+  location:
+    url: "http://127.0.0.1:8080/"
+jobs:
+  - script: |
+      pipelineJob('identity-service-ci') {
+        parameters {
+          stringParam('GIT_COMMIT', '', 'Optional full commit SHA supplied by GitHub Actions')
+        }
+        description('Managed by JCasC and Job DSL. Builds identity-service on the nahuatl-maven agent.')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/israel2403/identity-service.git')
+                }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
+  - script: |
+      folder('staging') {
+        displayName('Staging')
+      }
+
+      pipelineJob('staging/identity-service-promote') {
+        description('Promotes a verified Identity Service image digest to K3s staging.')
+        parameters {
+          stringParam('CI_BUILD', '', 'Successful identity-service-ci build number')
+          stringParam('GIT_COMMIT', '', 'Full SHA of protected main')
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/israel2403/identity-service.git')
+                }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile.staging')
+            lightweight(true)
+          }
+        }
+      }
+appearance:
+  themeManager:
+    disableUserThemes: false
+    theme: "dark"

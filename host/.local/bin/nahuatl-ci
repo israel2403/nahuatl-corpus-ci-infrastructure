@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$HOME"/Projects/nahuatl-corpus-ci-infrastructure
+assets="$HOME/.local/share/nahuatl-ci"
+guest() { vagrant ssh -c "$1"; }
+api() {
+  local encoded
+  encoded=$(base64 -w0 "$assets/jenkins-api.py")
+  guest "cd /opt/nahuatl-ci/docker && printf '%s' '$encoded' | base64 -d | python3 - '$1'"
+}
+case "${1:-status}" in
+  start)
+    exec 9>"$HOME/.cache/nahuatl-ci.lock"
+    flock -w 600 9
+    vagrant up --provider=libvirt --no-provision --no-destroy-on-error
+    guest 'sudo systemctl start docker && cd /opt/nahuatl-ci/docker && docker compose up -d --no-build --pull never jenkins-controller jenkins-dind github-dind jenkins-agent'
+    ready=false
+    for ((i=0; i<90; i++)); do
+      if guest 'curl -fsS -o /dev/null http://127.0.0.1:8080/login'; then ready=true; break; fi
+      sleep 5
+    done
+    "$ready" || { echo 'Jenkins did not become ready.' >&2; exit 1; }
+    api resume
+    api ready
+    guest 'cd /opt/nahuatl-ci/docker && docker compose ps && docker compose logs --tail=20 jenkins-agent'
+    ;;
+  stop|shutdown)
+    exec 9>"$HOME/.cache/nahuatl-ci.lock"
+    flock -w 600 9
+    state=$(vagrant status --machine-readable | awk -F, '$3=="state" {print $4}')
+    if [[ "$state" == running ]]; then api drain; vagrant halt; fi
+    state=$(vagrant status --machine-readable | awk -F, '$3=="state" {print $4}')
+    [[ "$state" == shutoff ]] || { echo "Refusing poweroff: VM state is $state" >&2; exit 1; }
+    if [[ "$1" == shutdown ]]; then sudo systemctl poweroff; fi
+    ;;
+  tunnel)
+    exec vagrant ssh -- -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:18080:127.0.0.1:8080 -N
+    ;;
+  status)
+    vagrant status
+    if vagrant status --machine-readable | awk -F, '$3=="state" {print $4}' | grep -qx running; then
+      guest 'systemctl is-active docker; cd /opt/nahuatl-ci/docker && docker compose ps'
+    fi
+    ;;
+  *) echo 'Usage: nahuatl-ci {start|stop|shutdown|tunnel|status}' >&2; exit 2 ;;
+esac

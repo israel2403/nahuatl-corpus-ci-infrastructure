@@ -1,6 +1,6 @@
 # Nahuatl corpus CI and staging
 
-Rocky (`192.168.0.108`) runs Jenkins and the GitHub Actions runners in Docker Compose under `/opt/nahuatl-ci/docker`. K3s runs on the same host with Traefik disabled, ServiceLB enabled, and PostgreSQL storage under `/home/k3s-storage`. The router forwards TCP 80 and 443 to Rocky. Kong serves `POST https://nahuatl-api.duckdns.org/api/v1/users` using a Let's Encrypt certificate. Jenkins listens on Rocky's loopback interface and the staging agent uses the private K3s API.
+Rocky (`192.168.1.66`, plugged directly into the Telmex modem) runs Jenkins and the GitHub Actions runners in Docker Compose under `/opt/nahuatl-ci/docker`. K3s runs on the same host with Traefik disabled, ServiceLB enabled, and PostgreSQL storage under `/home/k3s-storage`. The Telmex modem forwards TCP 80 and 443 to Rocky. Kong serves `POST https://nahuatl-api.duckdns.org/api/v1/users` using a Let's Encrypt certificate. Jenkins listens on Rocky's loopback interface and the staging agent reaches the private K3s API at `host.docker.internal:6443`, so it does not depend on the LAN address.
 
 ## Set up the hostname on Rocky
 

@@ -85,6 +85,9 @@ services:
       JENKINS_AGENT_WORKDIR: /home/jenkins/agent
     env_file:
       - .env.staging-agent
+    # Reach the K3s API on the host without depending on the host's LAN address.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - jenkins-staging-agent-work:/home/jenkins/agent
     depends_on:

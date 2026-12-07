@@ -22,7 +22,7 @@ assert len(token.split(".")) == 3
 kubeconfig = {
     "apiVersion": "v1", "kind": "Config",
     "clusters": [{"name": "staging", "cluster": {
-        "server": "https://192.168.0.108:6443", "certificate-authority-data": ca
+        "server": "https://host.docker.internal:6443", "certificate-authority-data": ca
     }}],
     "users": [{"name": "jenkins-staging", "user": {"token": token}}],
     "contexts": [{"name": "staging", "context": {

@@ -3,6 +3,10 @@ FROM maven:3.9-eclipse-temurin-21
 ARG RUNNER_VERSION
 ARG RUNNER_SHA256
 USER root
+# The Rocky host runs in FIPS mode and its kernel flag is visible in containers.
+# Ubuntu OpenSSL then forces FIPS mode without the FIPS module, which breaks
+# every OpenSSL call (apt's ca-certificates step fails with "out of memory").
+ENV OPENSSL_FORCE_FIPS_MODE=0
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git curl ca-certificates unzip tar gzip libicu-dev \
     && rm -rf /var/lib/apt/lists/* \

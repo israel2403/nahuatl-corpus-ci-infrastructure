@@ -4,7 +4,6 @@ metadata:
   name: letsencrypt-staging
 spec:
   acme:
-    email: REPLACE_WITH_EMAIL
     server: https://acme-staging-v02.api.letsencrypt.org/directory
     privateKeySecretRef:
       name: letsencrypt-staging-account

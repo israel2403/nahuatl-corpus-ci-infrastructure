@@ -18,7 +18,7 @@ nsecret list
 nsecret verify DOCKERHUB_TOKEN
 ```
 
-Use a master passphrase of at least 12 characters. The key pair and encrypted envelopes live in `$NSECRET_HOME`, defaulting to `~/.local/share/nsecret`. The directory is mode 0700 and files are mode 0600. Back up the encrypted store and keep the passphrase separately. Adding or generating values needs only the public key. Each envelope uses ephemeral X25519, HKDF-SHA256, and AES-256-GCM authenticated against the secret name.
+Use a master passphrase of at least 12 characters. The key pair and encrypted envelopes live in `$NSECRET_HOME`, defaulting to `~/.local/share/nsecret`. The directory is mode 0700 and files are mode 0600. Back up the encrypted store and keep the passphrase separately. Adding or generating values needs only the public key. Each envelope uses ephemeral P-384 (secp384r1) ECDH, HKDF-SHA256, and AES-256-GCM authenticated against the secret name. Version 2 stores the ephemeral key as an uncompressed X9.62 point. Existing X25519 stores require the previous executable in a non-FIPS environment to recover their values. Initialize a new store for P-384.
 
 Use `--force` to replace a value or `nsecret remove NAME` to remove one from the store. Removing a stored value does not revoke it or remove it from any destination. `verify` displays only `ok` and the character count.
 

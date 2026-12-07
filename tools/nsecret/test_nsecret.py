@@ -11,6 +11,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
 import nsecret
 
 
@@ -97,6 +100,38 @@ else:
         self.assertEqual(stat.S_IMODE(self.store.stat().st_mode), 0o700)
         for item in self.store.iterdir():
             self.assertEqual(stat.S_IMODE(item.stat().st_mode), 0o600)
+
+    def test_p384_keys_and_uncompressed_ephemeral_point(self):
+        self.add_value()
+        public = serialization.load_pem_public_key((self.store / "public.pem").read_bytes())
+        private = serialization.load_pem_private_key(
+            (self.store / "private.pem").read_bytes(), PASSPHRASE.encode()
+        )
+        self.assertIsInstance(public, ec.EllipticCurvePublicKey)
+        self.assertIsInstance(private, ec.EllipticCurvePrivateKey)
+        self.assertEqual(public.curve.name, "secp384r1")
+        self.assertEqual(private.curve.name, "secp384r1")
+        envelope = json.loads((self.store / "TOKEN.json").read_text())
+        point = base64.b64decode(envelope["ephemeral"], validate=True)
+        self.assertEqual((len(point), point[0]), (97, 4))
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(), point)
+
+    def test_rejects_other_elliptic_curves(self):
+        self.add_value()
+        key = ec.generate_private_key(ec.SECP256R1())
+        (self.store / "private.pem").write_bytes(key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(PASSPHRASE.encode()),
+        ))
+        self.assertEqual(
+            self.call("verify", "TOKEN", prompts=[PASSPHRASE]),
+            (2, "", "decryption failed\n", 1),
+        )
+        (self.store / "public.pem").write_bytes(key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ))
+        self.assertEqual(self.call("generate", "OTHER"), (1, "", "invalid public key\n", 0))
 
     def test_init_and_add_refuse_to_overwrite(self):
         self.add_value()

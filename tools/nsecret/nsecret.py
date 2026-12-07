@@ -19,10 +19,7 @@ import tempfile
 import warnings
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric.x25519 import (
-    X25519PrivateKey,
-    X25519PublicKey,
-)
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -39,6 +36,7 @@ DNS_LABEL = re.compile(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?")
 K8S_KEY = re.compile(r"[A-Za-z0-9_.-]{1,253}")
 PRIVATE_KEY = "private.pem"
 PUBLIC_KEY = "public.pem"
+CURVE = ec.SECP384R1()
 
 
 class UserError(Exception):
@@ -136,7 +134,7 @@ def initialize(store):
     if len(passphrase) < 12:
         raise UserError("master passphrase must be at least 12 characters")
 
-    key = X25519PrivateKey.generate()
+    key = ec.generate_private_key(CURVE)
     private_pem = key.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
@@ -163,8 +161,8 @@ def decoded(value):
 
 def encryption_key(private, public):
     return HKDF(
-        algorithm=hashes.SHA256(), length=32, salt=None, info=b"nsecret envelope v1"
-    ).derive(private.exchange(public))
+        algorithm=hashes.SHA256(), length=32, salt=None, info=b"nsecret envelope v2"
+    ).derive(private.exchange(ec.ECDH(), public))
 
 
 def save_secret(store, name, value, force):
@@ -175,17 +173,19 @@ def save_secret(store, name, value, force):
     if not public_path.exists():
         raise UserError("public key is missing; run nsecret init")
     public = serialization.load_pem_public_key(public_path.read_bytes())
-    if not isinstance(public, X25519PublicKey):
+    if not isinstance(public, ec.EllipticCurvePublicKey) or public.curve.name != CURVE.name:
         raise UserError("invalid public key")
 
-    ephemeral = X25519PrivateKey.generate()
+    ephemeral = ec.generate_private_key(CURVE)
     nonce = secrets.token_bytes(12)
     ciphertext = AESGCM(encryption_key(ephemeral, public)).encrypt(
         nonce, value.encode("utf-8"), name.encode("ascii")
     )
     envelope = {
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "ephemeral": encoded(ephemeral.public_key().public_bytes_raw()),
+        "ephemeral": encoded(ephemeral.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )),
         "nonce": encoded(nonce),
         "ciphertext": encoded(ciphertext),
     }
@@ -201,7 +201,7 @@ def unlock(store):
         private = serialization.load_pem_private_key(
             path.read_bytes(), password=passphrase.encode("utf-8")
         )
-        if not isinstance(private, X25519PrivateKey):
+        if not isinstance(private, ec.EllipticCurvePrivateKey) or private.curve.name != CURVE.name:
             raise DecryptionError
         return private
     except (ValueError, TypeError):
@@ -214,7 +214,7 @@ def decrypt(store, name, private):
         raise UserError("secret does not exist")
     try:
         envelope = json.loads(path.read_bytes())
-        peer = X25519PublicKey.from_public_bytes(decoded(envelope["ephemeral"]))
+        peer = ec.EllipticCurvePublicKey.from_encoded_point(CURVE, decoded(envelope["ephemeral"]))
         aes = AESGCM(encryption_key(private, peer))
         return aes.decrypt(
             decoded(envelope["nonce"]), decoded(envelope["ciphertext"]), name.encode("ascii")

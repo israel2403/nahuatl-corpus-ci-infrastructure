@@ -4,10 +4,17 @@ controller:
 gateway:
   ingressController:
     enabled: true
+    admissionWebhook:
+      port: 8080
+  podLabels:
+    app: staging-kong-gateway
   admin:
     enabled: false
   proxy:
+    nameOverride: kong-gateway-proxy
     type: ClusterIP
+    http:
+      containerPort: 8000
     tls:
       enabled: false
   env:

@@ -1,125 +1,95 @@
-# Nahuatl corpus CI test infrastructure
+# Nahuatl corpus CI and staging
 
-This repository contains the libvirt VM definitions, Rocky Linux provisioning,
-Docker Compose stack, Jenkins Configuration as Code, and host automation for
-the test environment. The linked Identity Service repository owns its
-[GitHub Actions workflows](https://github.com/israel2403/identity-service/tree/main/.github/workflows)
-and Jenkinsfiles.
+Rocky (`192.168.0.108`) runs Jenkins and the GitHub Actions runners in Docker Compose under `/opt/nahuatl-ci/docker`. K3s runs on the same host with Traefik and ServiceLB disabled and PostgreSQL storage under `/home/k3s-storage`. Cloudflare Tunnel provides public HTTPS for the Kong route `POST /api/v1/users`. Jenkins listens on Rocky's loopback interface and the staging agent uses the private K3s API.
 
-## Set up the CI host
+## Build the staging cluster
 
-1. Install Vagrant with the libvirt provider, KVM/libvirt, and rsync. Register
-   the verified Rocky box using the instructions below.
-2. Clone this repository to `~/Projects/nahuatl-corpus-ci-infrastructure` on the
-   libvirt host. Run `vagrant up --provider=libvirt` from the repository root.
-   Vagrant syncs the source to `/vagrant` in the guest.
-3. In the guest, copy `/vagrant/docker` into `/opt/nahuatl-ci` and create
-   `/opt/nahuatl-ci/docker/.env` from `.env.example`. Set a Jenkins password
-   and Docker Hub credential. Keep the live file private. Create it with
-   restrictive permissions, for example with `umask 077`.
-4. From `/opt/nahuatl-ci/docker`, start Jenkins with
-   `docker compose up -d --build jenkins-controller jenkins-dind`.
-   Use the SSH tunnel in the runbook to open Jenkins, get the inbound agent
-   secret for the configured node, and set `JENKINS_AGENT_SECRET` in `.env`.
-   Start the agent with `docker compose up -d --build jenkins-agent`.
-   Register the optional GitHub runner with a fresh token before starting
-   `github-runner`.
-5. To install the existing host automation, copy the reviewed files under
-   `host/` to their corresponding locations under your home directory.
-   Run `systemctl --user daemon-reload` and enable
-   `nahuatl-ci-tunnel.service` if you want the tunnel on login. See the
-   [startup and shutdown runbook](JENKINS-SHUTDOWN-AND-NEXT-DAY-STARTUP.md).
+From this checkout on Rocky, with K3s and Helm installed:
 
-## Recreate staging
+```sh
+kubectl apply -f k8s/manifests/00-namespaces.yaml
+helm repo add kong https://charts.konghq.com
+helm repo update
+helm upgrade --install kong kong/ingress -n kong -f k8s/helm/kong-values.yaml --wait
+```
 
-The Vagrantfile under `k8s/` creates the staging VM. The source snapshot has
-no K3s installer or Kubernetes manifests. A fresh environment still needs K3s,
-the `identity-staging` namespace, the `jenkins-staging` service account with
-deployment permissions, and the Kong TLS certificate. The credential refresh
-script expects the certificate at `/home/vagrant/staging-tls/tls.crt` in the
-staging guest. Update the API address in the script to match the new guest and
-its certificate.
+Create the database and application Secrets using [k8s/secrets/README.md](k8s/secrets/README.md). Set the public hostname in `k8s/manifests/identity-staging/ingress.yaml`. Use the same hostname for `STAGING_PUBLIC_URL` in the service's `Jenkinsfile.staging` and for the Cloudflare public hostname route. Configure the Cloudflare route to preserve the request Host and forward to `http://kong-gateway-proxy.kong.svc.cluster.local:80`.
 
-The optional Compose profiles also require guest-local `.env.staging-agent`
-and `.env.staging-runner` files. Set `JENKINS_SECRET` to the inbound staging
-node secret in the first, and `RUNNER_TOKEN` to a fresh registration token in
-the second. Provision any Jenkins automation users and GitHub Actions secrets
-for the new instance. Install the optional credential refresh units from
-`units/` only after the cluster and Jenkins are reachable.
+```sh
+kubectl apply -k k8s/manifests
+kubectl -n identity-staging rollout status deploy/identity-service
+kubectl -n identity-staging logs deploy/identity-service
+```
 
-VM IDs, generated Vagrant SSH keys, live environment files, Jenkins volumes
-and existing runner registrations are machine-local. Vagrant will generate
-new state for both VMs. This repository captures the reviewed source and
-configuration, so it does not restore the previous test instance's data.
+Look for Flyway migrations V1 and V2. The cloudflared pods need the tunnel Secret before they can start. Kong limits registration to five requests per minute per client IP. Configure Cloudflare's registration rate limit and keep bot challenges off the smoke check.
 
-## Rocky Linux 9 Vagrant box
+To test Kong before configuring the tunnel, run the proxy smoke check with the Ingress hostname:
 
-- **Local box name:** `rocky9-ci`
-- **Provider:** `libvirt`
-- **Architecture:** `x86_64`
-- **Release:** Rocky Linux 9.8
-- **Image build:** `20260525.0`
-- **Source URL:** https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-Vagrant-Libvirt-9.8-20260525.0.x86_64.vagrant.libvirt.box
-- **SHA-256:** `cb00248ee045fa24070d78820a5b5c8e549141b7a652166ffdbfea4924b37f9b`
-- **Signing key fingerprint:** `21CB 256A E16F C54C 6E65 2949 702D 426D 350D 275D`
+```sh
+HOST=api.example.invalid
+kubectl -n cloudflared run --attach --rm kong-smoke --restart=Never --image=curlimages/curl -- \
+  curl -si -H "Host: $HOST" -H 'Content-Type: application/vnd.api+json' \
+  -H 'Accept: application/vnd.api+json' --data '{}' \
+  http://kong-gateway-proxy.kong.svc.cluster.local/api/v1/users
+```
 
-### Download and verify
+Expect HTTP 400 with `INVALID_DOCUMENT`. After Cloudflare is active, repeat against `https://$HOST/api/v1/users` from outside the LAN and verify `/actuator/health` returns 404.
 
-Run from the repository root:
+On an established cluster, preserve the currently promoted image when updating manifests. Set the image in the rendered configuration to the promoted digest before applying the Deployment again.
 
-~~~bash
-BASE='https://dl.rockylinux.org/pub/rocky/9/images/x86_64'
-BOX='Rocky-9-Vagrant-Libvirt-9.8-20260525.0.x86_64.vagrant.libvirt.box'
+## Bootstrap CI on Rocky
 
-curl -fLO "$BASE/$BOX"
-curl -fLO "$BASE/$BOX.CHECKSUM"
-curl -fLO "$BASE/$BOX.CHECKSUM.asc"
+Install the Compose tree and the credential script while logged into Rocky. The first commands assume a fresh installation.
 
-curl -fLo RPM-GPG-KEY-Rocky-9 \
-  https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-9
+```sh
+sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0750 /opt/nahuatl-ci
+cp -r docker /opt/nahuatl-ci/
+install -D -m 0750 scripts/provision-staging-credentials.sh \
+  /opt/nahuatl-ci/scripts/provision-staging-credentials.sh
+cd /opt/nahuatl-ci/docker
+umask 077
+cp .env.example .env
+```
 
-gpg --show-keys --with-fingerprint RPM-GPG-KEY-Rocky-9
-~~~
+Fill in `.env` with unique Jenkins passwords and a Docker Hub write token. Use a temporary placeholder for `STAGING_CI_READER_TOKEN` until Jenkins creates the user. Check the runner version and Linux x64 checksum against the repo's runner setup instructions.
 
-Confirm that the fingerprint matches the value above and Rocky’s
-[official signing key documentation](https://rockylinux.org/resources/gpg-key-info).
-Then verify the checksum signature:
+```sh
+docker compose up -d --build jenkins-controller jenkins-dind github-dind
+```
 
-~~~bash
-gpg --import RPM-GPG-KEY-Rocky-9
-gpg --verify "$BOX.CHECKSUM.asc" "$BOX.CHECKSUM"
-~~~
+Access Jenkins through the SSH tunnel in the [runbook](JENKINS-SHUTDOWN-AND-NEXT-DAY-STARTUP.md). Generate API tokens for `gha-ci`, `gha-staging`, and `staging-artifact-reader`. Put the reader's token in `STAGING_CI_READER_TOKEN` and recreate the controller with `docker compose up -d jenkins-controller`. Set the GitHub Actions CI and staging secrets to their respective user and token pairs. Keep `STAGING_JENKINS_URL=http://jenkins-controller:8080`. For a fresh Jenkins home, set the CI job's next build number to 31 in the Jenkins Script Console:
 
-Require `Good signature` before proceeding. A warning about an uncertified
-key is expected when GPG owner trust has not been configured; verify the
-fingerprint explicitly.
+```groovy
+Jenkins.get().getItemByFullName('identity-service-ci').updateNextBuildNumber(31)
+```
 
-Check the downloaded box:
+Set `JENKINS_AGENT_SECRET` in `.env` for the CI agent and `JENKINS_SECRET` in `.env.staging-agent` for the staging agent, using the inbound secrets displayed for those nodes. Allow the Docker networks used by the staging agent to reach TCP 6443 on Rocky.
 
-~~~bash
-sha256sum --check "$BOX.CHECKSUM"
-~~~
+```sh
+docker compose up -d --build jenkins-agent jenkins-staging-agent
+```
 
-Expected result:
+Replace the old GitHub runner registrations. Put a fresh `RUNNER_TOKEN` in `.env` for CI and another in `.env.staging-runner` for promotion. Keep both files private.
 
-~~~text
-Rocky-9-Vagrant-Libvirt-9.8-20260525.0.x86_64.vagrant.libvirt.box: OK
-~~~
+```sh
+docker compose up -d --build github-runner github-staging-runner
+```
 
-Stop if signature verification fails or the checksum does not match.
+When both runners are idle in GitHub, remove the registration tokens from the files and leave `.env.staging-runner` in place. Separate named volumes preserve the runner installs and registration state. For a fresh registration or an image-based runner upgrade, replace only the corresponding runner-install volume and supply a fresh registration token.
 
-### Register the box
+## Install host controls
 
-After successful verification:
+From the checkout on Rocky, as the Docker-enabled user with passwordless sudo and a working K3s admin kubeconfig:
 
-~~~bash
-vagrant box add rocky9-ci "./$BOX" --provider=libvirt
-vagrant box list
-~~~
+```sh
+install -D -m 0755 host/.local/bin/nahuatl-ci ~/.local/bin/nahuatl-ci
+install -D -m 0644 host/.local/share/nahuatl-ci/jenkins-api.py ~/.local/share/nahuatl-ci/jenkins-api.py
+mkdir -p ~/.config/systemd/user
+install -m 0644 units/nahuatl-staging-credentials.{service,timer} ~/.config/systemd/user/
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now nahuatl-staging-credentials.timer
+systemctl --user start nahuatl-staging-credentials.service
+```
 
-If `rocky9-ci` already exists and needs to be replaced with this verified
-download, add `--force` to the `vagrant box add` command.
-
-Keep the checksum and signature files for reproducibility. If the image
-filename changes, verify the replacement against its own signed checksum
-and update this record.
+The timer creates a six-hour token scoped to the staging deployment and updates Jenkins hourly. See the [runbook](JENKINS-SHUTDOWN-AND-NEXT-DAY-STARTUP.md) for daily operations and recovery. The previous VM setup is archived in [legacy](legacy/README.md).

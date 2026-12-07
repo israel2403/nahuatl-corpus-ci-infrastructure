@@ -1,0 +1,17 @@
+# Run the controller beside Kong so it can configure the gateway over loopback.
+controller:
+  enabled: false
+gateway:
+  ingressController:
+    enabled: true
+  admin:
+    enabled: false
+  proxy:
+    type: ClusterIP
+    tls:
+      enabled: false
+  env:
+    database: "off"
+    admin_listen: "127.0.0.1:8444 ssl"
+    real_ip_header: CF-Connecting-IP
+    trusted_ips: "10.42.0.0/16"

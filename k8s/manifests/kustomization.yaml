@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespaces.yaml
+  - identity-staging/postgres-statefulset.yaml
+  - identity-staging/identity-service.yaml
+  - identity-staging/ingress.yaml
+  - identity-staging/kong-plugins.yaml
+  - identity-staging/rbac-jenkins.yaml
+  - identity-staging/networkpolicy.yaml
+  - cloudflared

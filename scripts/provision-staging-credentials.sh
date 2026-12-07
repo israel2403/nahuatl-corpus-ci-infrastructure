@@ -6,7 +6,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 sudo -n cat /var/lib/rancher/k3s/server/tls/server-ca.crt | base64 -w0 > "$scratch/ca.b64"
-sudo -n k3s kubectl -n identity-staging create token jenkins-staging --duration=6h > "$scratch/token"
+sudo -n /usr/local/bin/k3s kubectl -n identity-staging create token jenkins-staging --duration=6h > "$scratch/token"
 
 python3 - "$scratch" <<'PY'
 import base64

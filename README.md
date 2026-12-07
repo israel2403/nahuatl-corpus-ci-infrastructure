@@ -1,41 +1,79 @@
 # Nahuatl corpus CI and staging
 
-Rocky (`192.168.0.108`) runs Jenkins and the GitHub Actions runners in Docker Compose under `/opt/nahuatl-ci/docker`. K3s runs on the same host with Traefik and ServiceLB disabled and PostgreSQL storage under `/home/k3s-storage`. Cloudflare Tunnel provides public HTTPS for the Kong route `POST /api/v1/users`. Jenkins listens on Rocky's loopback interface and the staging agent uses the private K3s API.
+Rocky (`192.168.0.108`) runs Jenkins and the GitHub Actions runners in Docker Compose under `/opt/nahuatl-ci/docker`. K3s runs on the same host with Traefik disabled, ServiceLB enabled, and PostgreSQL storage under `/home/k3s-storage`. The router forwards TCP 80 and 443 to Rocky. Kong serves `POST https://nahuatl-api.duckdns.org/api/v1/users` using a Let's Encrypt certificate. Jenkins listens on Rocky's loopback interface and the staging agent uses the private K3s API.
 
-## Build the staging cluster
+## Set up the hostname on Rocky
 
-From this checkout on Rocky, with K3s and Helm installed:
+Register `nahuatl-api` in DuckDNS. On the router, forward TCP 80 and 443 to Rocky. Allow those ports through Rocky's firewall and keep the Jenkins and Kubernetes API ports private. Keep port 80 reachable for certificate renewal.
+
+From this checkout on Rocky, install the updater and its user timer:
+
+```sh
+install -D -m 0755 host/.local/bin/duckdns-update ~/.local/bin/duckdns-update
+install -d -m 0700 ~/.config/duckdns
+install -d ~/.config/systemd/user
+install -m 0644 host/.config/systemd/user/duckdns-update.{service,timer} ~/.config/systemd/user/
+```
+
+In your own terminal, store the DuckDNS token and inject it as described in [k8s/secrets/README.md](k8s/secrets/README.md). Then enable the timer and run the updater once:
+
+```sh
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now duckdns-update.timer
+systemctl --user start duckdns-update.service
+journalctl --user -u duckdns-update.service -n 10
+```
+
+Confirm the updater logs `OK` and `nahuatl-api.duckdns.org` resolves to the router's public IPv4 address.
+
+## Build or update the staging cluster
+
+From this checkout on Rocky, with K3s and Helm installed and ServiceLB enabled:
 
 ```sh
 kubectl apply -f k8s/manifests/00-namespaces.yaml
 helm repo add kong https://charts.konghq.com
+helm repo add jetstack https://charts.jetstack.io
 helm repo update
+helm upgrade --install cert-manager jetstack/cert-manager -n cert-manager --create-namespace \
+  -f k8s/helm/cert-manager-values.yaml --wait
 helm upgrade --install kong kong/ingress -n kong -f k8s/helm/kong-values.yaml --wait
 ```
 
-Create the database and application Secrets using [k8s/secrets/README.md](k8s/secrets/README.md). Set the public hostname in `k8s/manifests/identity-staging/ingress.yaml`. Use the same hostname for `STAGING_PUBLIC_URL` in the service's `Jenkinsfile.staging` and for the Cloudflare public hostname route. Configure the Cloudflare route to preserve the request Host and forward to `http://kong-gateway-proxy.kong.svc.cluster.local:80`.
+After cert-manager and its CRDs are ready, replace `REPLACE_WITH_EMAIL` in both ClusterIssuer files with the operator's ACME contact email. Apply the issuers separately from the main Kustomize tree:
+
+```sh
+kubectl apply -f k8s/manifests/cert-manager/
+kubectl wait --for=condition=Ready clusterissuer/letsencrypt-staging clusterissuer/letsencrypt-prod --timeout=120s
+```
+
+On a new cluster, create the database and application Secrets using [k8s/secrets/README.md](k8s/secrets/README.md). On an established cluster, update the rendered Deployment image to the currently promoted digest before reapplying it.
 
 ```sh
 kubectl apply -k k8s/manifests
 kubectl -n identity-staging rollout status deploy/identity-service
-kubectl -n identity-staging logs deploy/identity-service
+kubectl -n identity-staging wait --for=condition=Ready certificate/identity-api-tls --timeout=5m
 ```
 
-Look for Flyway migrations V1 and V2. The cloudflared pods need the tunnel Secret before they can start. Kong limits registration to five requests per minute per client IP. Configure Cloudflare's registration rate limit and keep bot challenges off the smoke check.
+To test issuance first, temporarily set the application Ingress issuer annotation to `letsencrypt-staging` before applying the manifests. After the staging certificate is ready, restore `letsencrypt-prod` and apply again. Use the production certificate for system-CA HTTPS checks. The issuer creates a separate HTTP-only Ingress for `/.well-known/acme-challenge/`, so the API route's HTTPS redirect leaves ACME validation reachable.
 
-To test Kong before configuring the tunnel, run the proxy smoke check with the Ingress hostname:
+On the existing Rocky deployment, remove the retired resources after the new manifests are applied:
 
 ```sh
-HOST=api.example.invalid
-kubectl -n cloudflared run --attach --rm kong-smoke --restart=Never --image=curlimages/curl -- \
-  curl -si -H "Host: $HOST" -H 'Content-Type: application/vnd.api+json' \
-  -H 'Accept: application/vnd.api+json' --data '{}' \
-  http://kong-gateway-proxy.kong.svc.cluster.local/api/v1/users
+kubectl -n kong delete networkpolicy kong-proxy-from-cloudflared --ignore-not-found
+kubectl delete namespace cloudflared --ignore-not-found
 ```
 
-Expect HTTP 400 with `INVALID_DOCUMENT`. After Cloudflare is active, repeat against `https://$HOST/api/v1/users` from outside the LAN and verify `/actuator/health` returns 404.
+From outside the LAN:
 
-On an established cluster, preserve the currently promoted image when updating manifests. Set the image in the rendered configuration to the promoted digest before applying the Deployment again.
+```sh
+curl -si -H 'Content-Type: application/vnd.api+json' \
+  -H 'Accept: application/vnd.api+json' --data '{}' \
+  https://nahuatl-api.duckdns.org/api/v1/users
+```
+
+Expect HTTP 400 with `INVALID_DOCUMENT`. Repeat over HTTP and expect 301. Verify that `/actuator/health` over HTTPS returns 404. Kong limits registration to five requests per minute per client IP. Verify from two external source IPs that each has a separate rate-limit budget.
 
 ## Handle secrets on Rocky
 

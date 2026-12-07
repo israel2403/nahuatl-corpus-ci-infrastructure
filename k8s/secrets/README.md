@@ -9,14 +9,16 @@ kubectl -n identity-staging create secret generic identity-app \
   --from-literal=security-user=ops --from-literal=security-password="$(openssl rand -base64 32)"
 ```
 
-When the Cloudflare tunnel is ready, run this in Bash. Enter the token at the hidden prompt.
+Cert-manager creates and renews the `identity-api-tls` Secret from the Ingress configuration.
 
-```bash
-read -rsp 'Cloudflare tunnel token: ' tunnel_token
-printf '\n'
-printf '%s' "$tunnel_token" | kubectl -n cloudflared create secret generic cloudflared-token --from-file=token=/dev/stdin
-unset tunnel_token
-kubectl apply -k k8s/manifests/cloudflared
+The DuckDNS token stays in the Rocky user's local configuration. From your terminal on Rocky, with [nsecret](../../tools/nsecret/README.md) installed:
+
+```sh
+install -d -m 0700 ~/.config/duckdns
+nsecret add DUCKDNS_TOKEN
+nsecret inject DUCKDNS_TOKEN --env-file ~/.config/duckdns/env --var DUCKDNS_TOKEN
 ```
+
+The updater requires the env file to be owned by that user and mode 0600.
 
 Create the database secret once per database. For password rotation, update the PostgreSQL role, update the Secret, and restart the application pods. PostgreSQL uses the initialization credentials when creating a fresh data directory.

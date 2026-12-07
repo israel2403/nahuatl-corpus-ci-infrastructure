@@ -35,7 +35,8 @@ The stdin mode takes UTF-8 and strips one trailing newline. Getpass commands req
 
 ```sh
 nsecret inject DOCKERHUB_TOKEN --env-file /opt/nahuatl-ci/docker/.env --var DOCKERHUB_TOKEN
-nsecret inject TUNNEL_TOKEN --k8s-secret cloudflared/cloudflared-token --key token
+nsecret inject DUCKDNS_TOKEN --env-file ~/.config/duckdns/env --var DUCKDNS_TOKEN
+nsecret inject IDENTITY_SECURITY_PASSWORD --k8s-secret identity-staging/identity-app --key security-password
 nsecret inject JENKINS_API_TOKEN --github-secret israel2403/identity-service:JENKINS_API_TOKEN
 nsecret inject STAGING_JENKINS_API_TOKEN --github-secret israel2403/identity-service:STAGING_JENKINS_API_TOKEN --github-env staging
 ```
@@ -49,7 +50,7 @@ A batch plan is a JSON array with one entry per destination. It contains names a
 ```json
 [
   {"name": "DOCKERHUB_TOKEN", "env_file": "/opt/nahuatl-ci/docker/.env", "var": "DOCKERHUB_TOKEN"},
-  {"name": "TUNNEL_TOKEN", "k8s_secret": "cloudflared/cloudflared-token", "key": "token"},
+  {"name": "DUCKDNS_TOKEN", "env_file": "~/.config/duckdns/env", "var": "DUCKDNS_TOKEN"},
   {"name": "STAGING_JENKINS_API_TOKEN", "github_secret": "israel2403/identity-service:STAGING_JENKINS_API_TOKEN", "github_env": "staging"}
 ]
 ```

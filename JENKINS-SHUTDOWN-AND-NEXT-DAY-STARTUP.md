@@ -39,11 +39,15 @@ docker compose logs --tail=100 jenkins-controller jenkins-agent jenkins-staging-
 kubectl get pods -A
 kubectl -n identity-staging describe deployment identity-service
 kubectl -n identity-staging logs deployment/identity-service
-kubectl -n cloudflared logs deployment/cloudflared
+kubectl -n kong get service kong-gateway-proxy
+kubectl -n identity-staging get certificates,orders,challenges
+systemctl --user status duckdns-update.timer
+journalctl --user -u duckdns-update.service -n 10
 systemctl --user status nahuatl-staging-credentials.timer
 journalctl --user -u nahuatl-staging-credentials.service -n 50
 ```
 
+- If public HTTPS fails, check that DuckDNS resolves to the current public IPv4, the router forwards TCP 80 and 443 to Rocky, and the `identity-api-tls` certificate is ready. Inspect the cert-manager Challenge if issuance is pending.
 - If Jenkins was left quiet after interrupted maintenance, run `nahuatl-ci start`.
 - If a staging deployment reports an expired token, run `systemctl --user start nahuatl-staging-credentials.service` and check the journal. If the agent cannot connect to port 6443, check the Rocky firewall rules for its Docker subnet.
 - If a runner reports that it needs registration, confirm its named install volume is mounted and inspect its container logs. Re-register using the README if the registration was removed.

@@ -14,13 +14,16 @@ gateway:
     enabled: false
   proxy:
     nameOverride: kong-gateway-proxy
-    type: ClusterIP
+    type: LoadBalancer
+    externalTrafficPolicy: Local
     http:
+      enabled: true
+      servicePort: 80
       containerPort: 8000
     tls:
-      enabled: false
+      enabled: true
+      servicePort: 443
+      containerPort: 8443
   env:
     database: "off"
     admin_listen: "127.0.0.1:8444 ssl"
-    real_ip_header: CF-Connecting-IP
-    trusted_ips: "10.42.0.0/16"

@@ -8,4 +8,3 @@ resources:
   - identity-staging/kong-plugins.yaml
   - identity-staging/rbac-jenkins.yaml
   - identity-staging/networkpolicy.yaml
-  - cloudflared

@@ -4,13 +4,20 @@ metadata:
   name: identity-service
   namespace: identity-staging
   annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    konghq.com/protocols: https
+    konghq.com/https-redirect-status-code: "301"
     konghq.com/plugins: registration-rate-limit
     konghq.com/methods: POST
     konghq.com/strip-path: "false"
 spec:
   ingressClassName: kong
+  tls:
+    - hosts:
+        - nahuatl-api.duckdns.org
+      secretName: identity-api-tls
   rules:
-    - host: api.example.invalid
+    - host: nahuatl-api.duckdns.org
       http:
         paths:
           - path: /api/v1/users

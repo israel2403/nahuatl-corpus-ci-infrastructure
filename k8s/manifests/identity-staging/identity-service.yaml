@@ -26,8 +26,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: identity-service
-          # TODO: Resolve the build-30 digest on a host with Docker Hub access.
-          image: docker.io/israelhf24/identity-service:sha-139daa65bb1bb981f4579c439a6ef5b1fbf03a42-build-30
+          # Bootstrap image tag: sha-139daa65bb1bb981f4579c439a6ef5b1fbf03a42-build-30
+          image: docker.io/israelhf24/identity-service@sha256:b5619f201b0f90da7234c8600e786f4bf50e93047132ec24ff6ee926d6889fe3
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

@@ -89,6 +89,31 @@ else:
         self.addCleanup(environment.stop)
         return script
 
+    def install_gh(self):
+        script = self.root / "gh"
+        script.write_text(
+            """#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+root = Path(__file__).parent
+value = sys.stdin.buffer.read()
+(root / "gh-argv").write_text(json.dumps(sys.argv[1:]))
+(root / "gh-stdin").write_bytes(value)
+if os.environ.get("FAKE_GH_FAILURE"):
+    sys.stdout.buffer.write(value)
+    sys.stderr.buffer.write(value)
+    sys.exit(1)
+"""
+        )
+        script.chmod(0o700)
+        environment = patch.dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}")
+        environment.start()
+        self.addCleanup(environment.stop)
+        return script
+
     def test_round_trip_and_list(self):
         self.add_value()
         self.assertEqual(self.call("verify", "TOKEN", prompts=[PASSPHRASE]), (0, f"ok {len(VALUE)}\n", "", 1))
@@ -210,6 +235,43 @@ else:
         self.assertIn(value_b64, (self.root / "stdin").read_text())
         self.assertEqual(json.loads((self.root / "k8s-state").read_text()), {"first": value_b64, "second": value_b64})
 
+    def test_github_value_uses_stdin_only(self):
+        self.install_gh()
+        self.add_value()
+        result = self.call(
+            "inject", "TOKEN", "--github-secret", "my-org/demo.repo:CI_TOKEN",
+            "--github-env", "staging-v1.0", prompts=[PASSPHRASE],
+        )
+        self.assertEqual(result, (0, "", "", 1))
+        argv = json.loads((self.root / "gh-argv").read_text())
+        self.assertEqual(argv, [
+            "secret", "set", "CI_TOKEN", "--repo", "my-org/demo.repo", "--env", "staging-v1.0",
+        ])
+        self.assertFalse(any(VALUE in argument for argument in argv))
+        self.assertEqual((self.root / "gh-stdin").read_bytes(), VALUE.encode())
+
+    def test_github_failure_suppresses_child_output(self):
+        self.install_gh()
+        self.add_value()
+        with patch.dict(os.environ, FAKE_GH_FAILURE="1"):
+            result = self.call(
+                "inject", "TOKEN", "--github-secret", "owner/repo:CI_TOKEN", prompts=[PASSPHRASE],
+            )
+        self.assertEqual(result, (1, "", "GitHub Actions secret injection failed\n", 1))
+
+    def test_invalid_github_targets_fail_before_prompting(self):
+        for resource, extra in (
+            ("owner/repo", []),
+            ("-owner/repo:CI_TOKEN", []),
+            ("owner/extra/repo:CI_TOKEN", []),
+            ("owner/repo:9TOKEN", []),
+            ("owner/repo:github_TOKEN", []),
+            ("owner/repo:CI_TOKEN", ["--github-env", "bad env"]),
+        ):
+            with self.subTest(resource=resource, extra=extra):
+                result = self.call("inject", "TOKEN", "--github-secret", resource, *extra)
+                self.assertEqual((result[0], result[3]), (1, 0))
+
     def test_generate_and_add_stdin_do_not_prompt(self):
         self.assertEqual(self.call("generate", "RANDOM", "--length", "17", "--alphabet", "urlsafe"), (0, "RANDOM\n", "", 0))
         self.assertEqual(self.call("verify", "RANDOM", prompts=[PASSPHRASE])[1], "ok 17\n")
@@ -218,6 +280,7 @@ else:
 
     def test_batch_prompts_once_for_mixed_targets(self):
         kubectl = self.install_kubectl()
+        gh = self.install_gh()
         self.add_value()
         self.add_value("OTHER", "other-test-value")
         destination = self.root / "stack.env"
@@ -225,12 +288,18 @@ else:
         plan.write_text(json.dumps([
             {"name": "TOKEN", "env_file": str(destination), "var": "TOKEN"},
             {"name": "OTHER", "k8s_secret": "staging/demo", "key": "other", "kubectl": str(kubectl)},
+            {"name": "TOKEN", "github_secret": "owner/repo:CI_TOKEN", "gh": str(gh)},
         ]))
         self.assertEqual(self.call("inject-batch", str(plan), prompts=[PASSPHRASE]), (0, "", "", 1))
         self.assertEqual(destination.read_text(), f"TOKEN={VALUE}\n")
         self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o600)
         state = json.loads((self.root / "k8s-state").read_text())
         self.assertEqual(base64.b64decode(state["other"]), b"other-test-value")
+        self.assertEqual(
+            json.loads((self.root / "gh-argv").read_text()),
+            ["secret", "set", "CI_TOKEN", "--repo", "owner/repo"],
+        )
+        self.assertEqual((self.root / "gh-stdin").read_bytes(), VALUE.encode())
 
     def test_argv_errors_do_not_echo_unrecognized_values(self):
         result = self.call("add", "TOKEN", VALUE)

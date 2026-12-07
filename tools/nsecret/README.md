@@ -31,21 +31,26 @@ gh api --method POST repos/israel2403/identity-service/actions/runners/registrat
 
 The stdin mode takes UTF-8 and strips one trailing newline. Getpass commands require a terminal that supports hidden input. For remote injection, open an interactive SSH session to Rocky first.
 
-## Inject into Compose or Kubernetes
+## Inject into Compose, Kubernetes, or GitHub Actions
 
 ```sh
 nsecret inject DOCKERHUB_TOKEN --env-file /opt/nahuatl-ci/docker/.env --var DOCKERHUB_TOKEN
 nsecret inject TUNNEL_TOKEN --k8s-secret cloudflared/cloudflared-token --key token
+nsecret inject JENKINS_API_TOKEN --github-secret israel2403/identity-service:JENKINS_API_TOKEN
+nsecret inject STAGING_JENKINS_API_TOKEN --github-secret israel2403/identity-service:STAGING_JENKINS_API_TOKEN --github-env staging
 ```
 
 The env-file target updates a single variable using Compose dotenv syntax and refuses values with line breaks. Its parent directory must already exist. Kubernetes injection uses the current kubectl context and sends the value through stdin. It creates the Secret if needed or merge-patches the specified key. The caller needs permission to get, create, and patch Secrets as applicable.
 
-A batch plan is a JSON array with one entry per destination. It contains names and destinations only. Relative file paths are resolved from the current working directory. The Kubernetes entry optionally accepts a `kubectl` executable path.
+GitHub injection uses the authenticated `gh` CLI and sends the value through stdin. The caller needs permission to set the repository or environment Actions secret.
+
+A batch plan is a JSON array with one entry per destination. It contains names and destinations only. Relative file paths are resolved from the current working directory. Kubernetes entries can specify a `kubectl` executable path. GitHub entries can specify a `gh` executable path and a `github_env` environment.
 
 ```json
 [
   {"name": "DOCKERHUB_TOKEN", "env_file": "/opt/nahuatl-ci/docker/.env", "var": "DOCKERHUB_TOKEN"},
-  {"name": "TUNNEL_TOKEN", "k8s_secret": "cloudflared/cloudflared-token", "key": "token"}
+  {"name": "TUNNEL_TOKEN", "k8s_secret": "cloudflared/cloudflared-token", "key": "token"},
+  {"name": "STAGING_JENKINS_API_TOKEN", "github_secret": "israel2403/identity-service:STAGING_JENKINS_API_TOKEN", "github_env": "staging"}
 ]
 ```
 

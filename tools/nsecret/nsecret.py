@@ -34,6 +34,9 @@ ENV_QUOTED = {
 }
 DNS_LABEL = re.compile(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?")
 K8S_KEY = re.compile(r"[A-Za-z0-9_.-]{1,253}")
+GITHUB_OWNER = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+GITHUB_ENV = re.compile(r"[A-Za-z0-9_.-]{1,255}")
 PRIVATE_KEY = "private.pem"
 PUBLIC_KEY = "public.pem"
 CURVE = ec.SECP384R1()
@@ -343,6 +346,22 @@ def inject_k8s(resource, key, kubectl, value):
     raise UserError("Kubernetes Secret injection failed")
 
 
+def inject_github(repo, key, environment, gh, value):
+    command = [gh, "secret", "set", key, "--repo", repo]
+    if environment is not None:
+        command.extend(["--env", environment])
+    try:
+        subprocess.run(
+            command,
+            input=value.encode("utf-8"),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        raise UserError("GitHub Actions secret injection failed") from None
+
+
 def target(entry):
     if not isinstance(entry, dict):
         raise UserError("invalid injection target")
@@ -367,6 +386,27 @@ def target(entry):
         ):
             raise UserError("invalid Kubernetes Secret target")
         return name, inject_k8s, (resource, key, kubectl)
+    if {"name", "github_secret"} <= set(entry) <= {"name", "github_secret", "github_env", "gh"}:
+        resource = entry["github_secret"]
+        environment = entry.get("github_env")
+        gh = entry.get("gh", "gh")
+        if not isinstance(resource, str) or resource.count(":") != 1:
+            raise UserError("invalid GitHub Actions secret target")
+        repo, key = resource.split(":")
+        owner, separator, repo_name = repo.partition("/")
+        if (
+            not separator
+            or len(owner) > 39 or not GITHUB_OWNER.fullmatch(owner)
+            or repo_name in {".", ".."} or not GITHUB_REPO.fullmatch(repo_name)
+            or not ENV_VAR.fullmatch(key) or key.upper().startswith("GITHUB_")
+            or not isinstance(gh, str) or not gh or "\0" in gh
+        ):
+            raise UserError("invalid GitHub Actions secret target")
+        if "github_env" in entry and (
+            not isinstance(environment, str) or not GITHUB_ENV.fullmatch(environment)
+        ):
+            raise UserError("invalid GitHub Actions environment")
+        return name, inject_github, (repo, key, environment, gh)
     raise UserError("invalid injection target")
 
 
@@ -389,9 +429,12 @@ def make_parser():
             destination = child.add_mutually_exclusive_group(required=True)
             destination.add_argument("--env-file")
             destination.add_argument("--k8s-secret")
+            destination.add_argument("--github-secret")
             child.add_argument("--var")
             child.add_argument("--key")
             child.add_argument("--kubectl")
+            child.add_argument("--github-env")
+            child.add_argument("--gh")
     sub.add_parser("inject-batch").add_argument("file", type=Path)
     return parser
 
@@ -403,7 +446,9 @@ def injection_targets(args):
             raise UserError("batch must be a nonempty JSON list")
         return [target(entry) for entry in plan]
     entry = {"name": args.name}
-    for field in ("env_file", "var", "k8s_secret", "key", "kubectl"):
+    for field in (
+        "env_file", "var", "k8s_secret", "key", "kubectl", "github_secret", "github_env", "gh"
+    ):
         value = getattr(args, field)
         if value is not None:
             entry[field] = value

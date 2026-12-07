@@ -10,6 +10,8 @@ gateway:
     app: staging-kong-gateway
   admin:
     enabled: false
+  manager:
+    enabled: false
   proxy:
     nameOverride: kong-gateway-proxy
     type: ClusterIP

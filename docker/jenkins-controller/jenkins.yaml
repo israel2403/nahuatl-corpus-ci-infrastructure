@@ -8,6 +8,12 @@ credentials:
               description: "Docker Hub publishing managed by JCasC"
               username: "israelhf24"
               password: "${DOCKERHUB_TOKEN}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "staging-ci-reader"
+              description: "Read verified CI build artifacts"
+              username: "${STAGING_CI_READER_USERNAME}"
+              password: "${STAGING_CI_READER_TOKEN}"
 jenkins:
   systemMessage: "Managed by Jenkins Configuration as Code"
   numExecutors: 0
@@ -18,6 +24,12 @@ jenkins:
       users:
         - id: "${JENKINS_ADMIN_ID}"
           password: "${JENKINS_ADMIN_PASSWORD}"
+        - id: gha-ci
+          password: "${GHA_CI_PASSWORD}"
+        - id: gha-staging
+          password: "${GHA_STAGING_PASSWORD}"
+        - id: staging-artifact-reader
+          password: "${STAGING_ARTIFACT_READER_PASSWORD}"
   authorizationStrategy:
     roleBased:
       roles:

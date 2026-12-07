@@ -1,5 +1,5 @@
 [Unit]
-Description=Start Nahuatl Jenkins VM and containers
+Description=Start the Nahuatl CI Compose stack
 Wants=network-online.target
 After=network-online.target
 

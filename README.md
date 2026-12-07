@@ -37,6 +37,10 @@ Expect HTTP 400 with `INVALID_DOCUMENT`. After Cloudflare is active, repeat agai
 
 On an established cluster, preserve the currently promoted image when updating manifests. Set the image in the rendered configuration to the promoted digest before applying the Deployment again.
 
+## Handle secrets on Rocky
+
+Use [nsecret](tools/nsecret/README.md) to store and inject Compose and Kubernetes secrets. Install it on Rocky with `install -D -m 0755 tools/nsecret/nsecret.py ~/.local/bin/nsecret` from this checkout. Enter values and the master passphrase only at the hidden prompts in your own terminal.
+
 ## Bootstrap CI on Rocky
 
 Install the Compose tree and the credential script while logged into Rocky. The first commands assume a fresh installation.

@@ -41,7 +41,7 @@ helm upgrade --install cert-manager jetstack/cert-manager -n cert-manager --crea
 helm upgrade --install kong kong/ingress -n kong -f k8s/helm/kong-values.yaml --wait
 ```
 
-After cert-manager and its CRDs are ready, replace `REPLACE_WITH_EMAIL` in both ClusterIssuer files with the operator's ACME contact email. Apply the issuers separately from the main Kustomize tree:
+After cert-manager and its CRDs are ready, apply the issuers separately from the main Kustomize tree:
 
 ```sh
 kubectl apply -f k8s/manifests/cert-manager/

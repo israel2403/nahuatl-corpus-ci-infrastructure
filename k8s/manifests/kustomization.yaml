@@ -6,6 +6,11 @@ resources:
   - identity-staging/postgres-statefulset.yaml
   - identity-staging/identity-service.yaml
   - identity-staging/ingress.yaml
+  - identity-staging/ingress-sessions.yaml
   - identity-staging/kong-plugins.yaml
   - identity-staging/rbac-jenkins.yaml
   - identity-staging/networkpolicy.yaml
+  - recording-staging/postgres-statefulset.yaml
+  - recording-staging/recording-service.yaml
+  - recording-staging/ingress.yaml
+  - recording-staging/networkpolicy.yaml

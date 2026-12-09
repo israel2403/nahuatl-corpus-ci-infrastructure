@@ -22,3 +22,22 @@ nsecret inject DUCKDNS_TOKEN --env-file ~/.config/duckdns/env --var DUCKDNS_TOKE
 The updater requires the env file to be owned by that user and mode 0600.
 
 Create the database secret once per database. For password rotation, update the PostgreSQL role, update the Secret, and restart the application pods. PostgreSQL uses the initialization credentials when creating a fresh data directory.
+
+## Session signing key
+
+identity-service signs access tokens with an ES384 key (PKCS#8 PEM). Generate it on Rocky straight into the
+Secret, so the private key never leaves the cluster:
+
+```sh
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
+  | kubectl -n identity-staging create secret generic identity-jwt --from-file=private.pem=/dev/stdin
+```
+
+Rotating the key signs every contributor out when their access token expires.
+
+## recording-staging
+
+```sh
+kubectl -n recording-staging create secret generic recording-db \
+  --from-literal=username=recording --from-literal=password="$(openssl rand -base64 32)"
+```

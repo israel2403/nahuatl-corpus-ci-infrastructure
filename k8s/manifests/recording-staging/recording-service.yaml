@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: recordings
+  namespace: recording-staging
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recording-service
+  namespace: recording-staging
+spec:
+  replicas: 1
+  # One pod owns the recordings volume (ReadWriteOnce).
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: recording-service
+  template:
+    metadata:
+      labels:
+        app: recording-service
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: recording-service
+          # Until recording-service has a pipeline, the image is built from main and imported into K3s:
+          #   ./gradlew bootJar && docker build -t recording-service:<short-sha> .
+          #   docker save recording-service:<short-sha> | ssh rocky sudo k3s ctr images import -
+          image: docker.io/library/recording-service:4493412
+          imagePullPolicy: Never
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/recording
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: recording-db
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: recording-db
+                  key: password
+            - name: IDENTITY_JWKS_URI
+              value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: recordings
+              mountPath: /var/lib/recordings
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: recordings
+          persistentVolumeClaim:
+            claimName: recordings
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recording-service
+  namespace: recording-staging
+spec:
+  type: ClusterIP
+  selector:
+    app: recording-service
+  ports:
+    - port: 80
+      targetPort: http

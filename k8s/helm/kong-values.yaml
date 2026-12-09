@@ -1,0 +1,29 @@
+# Run the controller beside Kong so it can configure the gateway over loopback.
+controller:
+  enabled: false
+gateway:
+  ingressController:
+    enabled: true
+    admissionWebhook:
+      port: 8080
+  podLabels:
+    app: staging-kong-gateway
+  admin:
+    enabled: false
+  manager:
+    enabled: false
+  proxy:
+    nameOverride: kong-gateway-proxy
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    http:
+      enabled: true
+      servicePort: 80
+      containerPort: 8000
+    tls:
+      enabled: true
+      servicePort: 443
+      containerPort: 8443
+  env:
+    database: "off"
+    admin_listen: "127.0.0.1:8444 ssl"

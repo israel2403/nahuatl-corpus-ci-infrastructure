@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
-# Run on isra-server with access to both Vagrant VMs.
+# Run on Rocky with access to K3s and the Jenkins Compose stack.
 set -euo pipefail
 umask 077
-infra_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-(
-  cd "$infra_dir/k8s"
-  vagrant ssh -c 'sudo /usr/local/bin/k3s kubectl config view --minify --raw --flatten -o jsonpath="{.clusters[0].cluster.certificate-authority-data}"' > "$scratch/ca.b64"
-  vagrant ssh -c 'sudo /usr/local/bin/k3s kubectl -n identity-staging create token jenkins-staging --duration=6h' > "$scratch/token"
-  vagrant ssh -c 'cat /home/vagrant/staging-tls/tls.crt' > "$scratch/kong.crt"
-)
+sudo -n cat /var/lib/rancher/k3s/server/tls/server-ca.crt | base64 -w0 > "$scratch/ca.b64"
+sudo -n /usr/local/bin/k3s kubectl -n identity-staging create token jenkins-staging --duration=6h > "$scratch/token"
 
 python3 - "$scratch" <<'PY'
 import base64
@@ -22,14 +17,12 @@ from pathlib import Path
 scratch = Path(sys.argv[1])
 ca = (scratch / "ca.b64").read_text().strip()
 token = (scratch / "token").read_text().strip()
-cert = (scratch / "kong.crt").read_bytes()
 assert b"-----BEGIN CERTIFICATE-----" in base64.b64decode(ca, validate=True)
 assert len(token.split(".")) == 3
-assert cert.startswith(b"-----BEGIN CERTIFICATE-----")
 kubeconfig = {
     "apiVersion": "v1", "kind": "Config",
     "clusters": [{"name": "staging", "cluster": {
-        "server": "https://192.168.121.212:6443", "certificate-authority-data": ca
+        "server": "https://host.docker.internal:6443", "certificate-authority-data": ca
     }}],
     "users": [{"name": "jenkins-staging", "user": {"token": token}}],
     "contexts": [{"name": "staging", "context": {
@@ -61,18 +54,15 @@ def fileCredential = { id, filename, value ->
     new FileCredentialsImpl(CredentialsScope.GLOBAL, id, 'Managed staging credential',
         filename, SecretBytes.fromBytes(Base64.decoder.decode(value)))
 }
-upsert(fileCredential('staging-kong-cert', 'tls.crt', 'KONG_B64'))
 upsert(fileCredential('staging-kubeconfig', 'staging.kubeconfig', 'KUBECONFIG_B64'))
 
 println 'STAGING_CREDENTIALS_READY'
 """
-script = script.replace("KONG_B64", base64.b64encode(cert).decode())
 script = script.replace("KUBECONFIG_B64", base64.b64encode(json.dumps(kubeconfig).encode()).decode())
 (scratch / "credentials.groovy").write_text(script)
 PY
 
-cd "$infra_dir"
-vagrant ssh -c 'cd /opt/nahuatl-ci/docker && sudo docker compose exec -T jenkins-controller sh -ec '\''
+docker compose -f /opt/nahuatl-ci/docker/compose.yaml exec -T jenkins-controller sh -ec '
 umask 077
 scratch=$(mktemp -d)
 trap "rm -rf -- \"$scratch\"" EXIT
@@ -88,4 +78,4 @@ if ! grep -qx STAGING_CREDENTIALS_READY "$scratch/result"; then
     exit 1
 fi
 grep "^Provisioned " "$scratch/result"
-'\''' < "$scratch/credentials.groovy"
+' < "$scratch/credentials.groovy"

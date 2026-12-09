@@ -29,6 +29,11 @@ services:
       DOCKERHUB_TOKEN: ${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN}
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?Set JENKINS_ADMIN_PASSWORD}
       JENKINS_AGENT_NAME: ${JENKINS_AGENT_NAME:?Set JENKINS_AGENT_NAME}
+      GHA_CI_PASSWORD: ${GHA_CI_PASSWORD:?Set GHA_CI_PASSWORD}
+      GHA_STAGING_PASSWORD: ${GHA_STAGING_PASSWORD:?Set GHA_STAGING_PASSWORD}
+      STAGING_ARTIFACT_READER_PASSWORD: ${STAGING_ARTIFACT_READER_PASSWORD:?Set STAGING_ARTIFACT_READER_PASSWORD}
+      STAGING_CI_READER_USERNAME: ${STAGING_CI_READER_USERNAME:?Set STAGING_CI_READER_USERNAME}
+      STAGING_CI_READER_TOKEN: ${STAGING_CI_READER_TOKEN:?Set STAGING_CI_READER_TOKEN}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -80,6 +85,9 @@ services:
       JENKINS_AGENT_WORKDIR: /home/jenkins/agent
     env_file:
       - .env.staging-agent
+    # Reach the K3s API on the host without depending on the host's LAN address.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - jenkins-staging-agent-work:/home/jenkins/agent
     depends_on:
@@ -108,13 +116,14 @@ services:
     environment:
       <<: *client-env
       GITHUB_URL: ${GITHUB_URL}
-      RUNNER_TOKEN: ${RUNNER_TOKEN}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
       RUNNER_NAME: ${RUNNER_NAME}
       RUNNER_LABELS: ${RUNNER_LABELS}
       DOCKER_HOST: tcp://github-dind:2376
       TESTCONTAINERS_HOST_OVERRIDE: github-dind
     volumes:
       - github-docker-certs:/certs:ro
+      - github-runner-install:/home/runner/actions-runner
       - github-runner-work:/home/runner/_work
       - github-maven-cache:/home/runner/.m2
     depends_on:
@@ -137,6 +146,8 @@ services:
       RUNNER_LABELS: nahuatl-staging
     env_file:
       - .env.staging-runner
+    volumes:
+      - github-staging-runner-install:/home/runner/actions-runner
     networks: [staging-jenkins]
 
 networks:
@@ -155,3 +166,5 @@ volumes:
   github-runner-work:
   github-maven-cache:
   jenkins-staging-agent-work:
+  github-runner-install:
+  github-staging-runner-install:

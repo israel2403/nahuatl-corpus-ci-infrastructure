@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+
+update() {
+  local env_file="$HOME/.config/duckdns/env"
+  local line token='' response
+  [[ -f "$env_file" && ! -L "$env_file" && -O "$env_file" ]] || return 1
+  [[ $(stat -c '%a' -- "$env_file" 2>/dev/null) == 600 ]] || return 1
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == DUCKDNS_TOKEN=* ]]; then
+      token=${line#DUCKDNS_TOKEN=}
+    fi
+  done < "$env_file"
+  [[ "$token" =~ ^[A-Za-z0-9-]+$ ]] || return 1
+
+  response=$(
+    printf 'url = "https://www.duckdns.org/update?domains=nahuatl-api&token=%s&ip="\n' "$token" |
+      curl -q -K - --silent --fail --max-time 30
+  ) || return 1
+  [[ "$response" == OK ]]
+}
+
+if update 2>/dev/null; then
+  printf 'OK\n'
+else
+  printf 'KO\n' >&2
+  exit 1
+fi

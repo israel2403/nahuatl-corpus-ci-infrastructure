@@ -1,0 +1,12 @@
+# K3s CoreDNS imports *.override files from this ConfigMap into its main server block.
+# In-cluster clients (cert-manager's HTTP-01 self-check, smoke tests) resolve the public
+# hostname straight to the Kong proxy, so they do not depend on the home routers
+# supporting hairpin NAT for the public IP.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  public-hostname.override: |
+    rewrite name exact nahuatl-api.duckdns.org kong-gateway-proxy.kong.svc.cluster.local

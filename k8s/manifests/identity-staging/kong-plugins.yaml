@@ -1,0 +1,21 @@
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: registration-rate-limit
+  namespace: identity-staging
+plugin: rate-limiting
+config:
+  minute: 5
+  policy: local
+  limit_by: ip
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: session-rate-limit
+  namespace: identity-staging
+plugin: rate-limiting
+config:
+  minute: 30
+  policy: local
+  limit_by: ip

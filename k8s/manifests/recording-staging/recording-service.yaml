@@ -41,7 +41,7 @@ spec:
           # Until recording-service has a pipeline, the image is built from main and imported into K3s:
           #   ./gradlew bootJar && docker build -t recording-service:<short-sha> .
           #   docker save recording-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/recording-service:4493412
+          image: docker.io/library/recording-service:1cc0400
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true

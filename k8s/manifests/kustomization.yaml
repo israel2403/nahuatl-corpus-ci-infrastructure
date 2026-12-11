@@ -14,3 +14,7 @@ resources:
   - recording-staging/recording-service.yaml
   - recording-staging/ingress.yaml
   - recording-staging/networkpolicy.yaml
+  - review-staging/postgres-statefulset.yaml
+  - review-staging/review-service.yaml
+  - review-staging/ingress.yaml
+  - review-staging/networkpolicy.yaml

@@ -35,3 +35,26 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+---
+# review-service reads the internal event feed (GET /internal/v1/events); Kong does not route /internal.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: recording-service-from-review
+  namespace: recording-staging
+spec:
+  podSelector:
+    matchLabels:
+      app: recording-service
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: review-staging
+          podSelector:
+            matchLabels:
+              app: review-service
+      ports:
+        - protocol: TCP
+          port: 8080

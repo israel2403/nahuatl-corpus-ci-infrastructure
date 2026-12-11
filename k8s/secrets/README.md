@@ -41,3 +41,18 @@ Rotating the key signs every contributor out when their access token expires.
 kubectl -n recording-staging create secret generic recording-db \
   --from-literal=username=recording --from-literal=password="$(openssl rand -base64 32)"
 ```
+
+## review-staging and the recording feed
+
+review-service reads recording-service's internal event feed with a shared service token. Generate it once
+and store the same value in both namespaces, without printing it:
+
+```sh
+kubectl -n review-staging create secret generic review-db \
+  --from-literal=username=review --from-literal=password="$(openssl rand -base64 32)"
+token="$(openssl rand -hex 32)"
+for ns in recording-staging review-staging; do
+  kubectl -n "$ns" create secret generic recording-feed --from-literal=token="$token"
+done
+unset token
+```

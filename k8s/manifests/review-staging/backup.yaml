@@ -43,6 +43,12 @@ spec:
                 - sh
                 - -ec
                 - |
+                  # A new pod's IP takes a few seconds to be admitted by the NetworkPolicy.
+                  tries=0
+                  until pg_isready -q; do
+                    tries=$((tries + 1)); [ "$tries" -lt 30 ] || { echo "postgres not reachable"; exit 1; }
+                    sleep 2
+                  done
                   stamp=$(date +%Y%m%d-%H%M)
                   pg_dump -Fc -f "/backup/.$PGDATABASE-$stamp.dump" "$PGDATABASE"
                   pg_restore --list "/backup/.$PGDATABASE-$stamp.dump" > /dev/null

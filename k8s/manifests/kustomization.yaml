@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - 00-namespaces.yaml
+  - platform-namespaces.yaml
   - kube-system/coredns-custom.yaml
   - identity-staging/postgres-statefulset.yaml
   - identity-staging/identity-service.yaml
@@ -10,11 +11,14 @@ resources:
   - identity-staging/kong-plugins.yaml
   - identity-staging/rbac-jenkins.yaml
   - identity-staging/networkpolicy.yaml
+  - identity-staging/backup.yaml
   - recording-staging/postgres-statefulset.yaml
   - recording-staging/recording-service.yaml
   - recording-staging/ingress.yaml
   - recording-staging/networkpolicy.yaml
+  - recording-staging/backup.yaml
   - review-staging/postgres-statefulset.yaml
   - review-staging/review-service.yaml
   - review-staging/ingress.yaml
   - review-staging/networkpolicy.yaml
+  - review-staging/backup.yaml

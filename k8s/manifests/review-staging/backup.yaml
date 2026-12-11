@@ -1,0 +1,92 @@
+# Nightly pg_dump of the review database to /home/k3s-backups/review-staging on the node, keeping 7 days.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: review-staging
+spec:
+  schedule: "0 3 * * *"
+  timeZone: America/Mexico_City
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: pg-dump
+              image: postgres:17-alpine
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGDATABASE
+                  value: review
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: review-db
+                      key: username
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: review-db
+                      key: password
+              command:
+                - sh
+                - -ec
+                - |
+                  # Dumps hold emails and password hashes: readable by root only.
+                  umask 077
+                  chmod 700 /backup
+                  # A new pod's IP takes a few seconds to be admitted by the NetworkPolicy.
+                  tries=0
+                  until pg_isready -q; do
+                    tries=$((tries + 1)); [ "$tries" -lt 30 ] || { echo "postgres not reachable"; exit 1; }
+                    sleep 2
+                  done
+                  stamp=$(date +%Y%m%d-%H%M)
+                  pg_dump -Fc -f "/backup/.$PGDATABASE-$stamp.dump" "$PGDATABASE"
+                  pg_restore --list "/backup/.$PGDATABASE-$stamp.dump" > /dev/null
+                  mv "/backup/.$PGDATABASE-$stamp.dump" "/backup/$PGDATABASE-$stamp.dump"
+                  find /backup -name "$PGDATABASE-*.dump" -mtime +7 -delete
+                  ls -l /backup
+              resources:
+                requests:
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              hostPath:
+                path: /home/k3s-backups/review-staging
+                type: DirectoryOrCreate
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-from-backup
+  namespace: review-staging
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: postgres-backup
+      ports:
+        - protocol: TCP
+          port: 5432

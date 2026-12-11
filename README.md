@@ -135,3 +135,32 @@ systemctl --user start nahuatl-staging-credentials.service
 ```
 
 The timer creates a six-hour token scoped to the staging deployment and updates Jenkins hourly. See the [runbook](JENKINS-SHUTDOWN-AND-NEXT-DAY-STARTUP.md) for daily operations and recovery. The previous VM setup is archived in [legacy](legacy/README.md).
+
+## Database backups
+
+Each staging namespace has a `postgres-backup` CronJob (03:00 America/Mexico_City). It writes a
+`pg_dump` custom-format file (readable by root only, timestamp in UTC) to
+`/home/k3s-backups/<namespace>/` on the node, checks that the file
+can be listed by `pg_restore`, and deletes dumps older than 7 days.
+
+Run one now and check it:
+
+```sh
+kubectl -n recording-staging create job --from=cronjob/postgres-backup backup-manual-$(date +%s)
+ls -l /home/k3s-backups/recording-staging/
+```
+
+Restore into the running database (stop the service first so nothing writes meanwhile):
+
+```sh
+kubectl -n recording-staging scale deploy/recording-service --replicas=0
+kubectl -n recording-staging exec -i postgres-0 -- sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < /home/k3s-backups/recording-staging/recording-<stamp>.dump
+kubectl -n recording-staging scale deploy/recording-service --replicas=1
+```
+
+## Platform namespaces
+
+`k8s/manifests/platform-namespaces.yaml` creates `observability`, `kafka`, `storage`, `corpus` and
+`localstack`, each with a memory `ResourceQuota` and a `LimitRange`, so the platform pieces cannot
+take memory from the application services.

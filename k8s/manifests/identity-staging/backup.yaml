@@ -43,6 +43,9 @@ spec:
                 - sh
                 - -ec
                 - |
+                  # Dumps hold emails and password hashes: readable by root only.
+                  umask 077
+                  chmod 700 /backup
                   # A new pod's IP takes a few seconds to be admitted by the NetworkPolicy.
                   tries=0
                   until pg_isready -q; do

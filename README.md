@@ -139,7 +139,8 @@ The timer creates a six-hour token scoped to the staging deployment and updates 
 ## Database backups
 
 Each staging namespace has a `postgres-backup` CronJob (03:00 America/Mexico_City). It writes a
-`pg_dump` custom-format file to `/home/k3s-backups/<namespace>/` on the node, checks that the file
+`pg_dump` custom-format file (readable by root only, timestamp in UTC) to
+`/home/k3s-backups/<namespace>/` on the node, checks that the file
 can be listed by `pg_restore`, and deletes dumps older than 7 days.
 
 Run one now and check it:

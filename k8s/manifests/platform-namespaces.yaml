@@ -1,0 +1,162 @@
+# Namespaces for the platform plan. Each has a memory ceiling (ResourceQuota) and per-container
+# defaults (LimitRange) so nothing installed here can starve the application services.
+---
+# Fluent Bit, OpenSearch, Loki, Grafana (phase 1)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory-ceiling
+  namespace: observability
+spec:
+  hard:
+    limits.memory: 4Gi
+    requests.memory: 2Gi
+    pods: "10"
+    persistentvolumeclaims: "4"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-defaults
+  namespace: observability
+spec:
+  limits:
+    - type: Container
+      default:
+        memory: 256Mi
+      defaultRequest:
+        memory: 128Mi
+        cpu: 50m
+---
+# Strimzi and the Kafka broker (phase 2)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kafka
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory-ceiling
+  namespace: kafka
+spec:
+  hard:
+    limits.memory: 3Gi
+    requests.memory: 1536Mi
+    pods: "8"
+    persistentvolumeclaims: "3"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-defaults
+  namespace: kafka
+spec:
+  limits:
+    - type: Container
+      default:
+        memory: 256Mi
+      defaultRequest:
+        memory: 128Mi
+        cpu: 50m
+---
+# SeaweedFS for the audio (phase 4.0)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory-ceiling
+  namespace: storage
+spec:
+  hard:
+    limits.memory: 1536Mi
+    requests.memory: 768Mi
+    pods: "6"
+    persistentvolumeclaims: "3"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-defaults
+  namespace: storage
+spec:
+  limits:
+    - type: Container
+      default:
+        memory: 256Mi
+      defaultRequest:
+        memory: 128Mi
+        cpu: 50m
+---
+# MongoDB and corpus-service (phase 4)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: corpus
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory-ceiling
+  namespace: corpus
+spec:
+  hard:
+    limits.memory: 2Gi
+    requests.memory: 1Gi
+    pods: "6"
+    persistentvolumeclaims: "2"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-defaults
+  namespace: corpus
+spec:
+  limits:
+    - type: Container
+      default:
+        memory: 256Mi
+      defaultRequest:
+        memory: 128Mi
+        cpu: 50m
+---
+# LocalStack and its Lambda containers (phase 6)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: localstack
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory-ceiling
+  namespace: localstack
+spec:
+  hard:
+    limits.memory: 2Gi
+    requests.memory: 1Gi
+    pods: "10"
+    persistentvolumeclaims: "2"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-defaults
+  namespace: localstack
+spec:
+  limits:
+    - type: Container
+      default:
+        memory: 256Mi
+      defaultRequest:
+        memory: 128Mi
+        cpu: 50m

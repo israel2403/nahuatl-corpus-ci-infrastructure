@@ -1,0 +1,83 @@
+# Nightly pg_dump of the recording database to /home/k3s-backups/recording-staging on the node, keeping 7 days.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: recording-staging
+spec:
+  schedule: "0 3 * * *"
+  timeZone: America/Mexico_City
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: pg-dump
+              image: postgres:17-alpine
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGDATABASE
+                  value: recording
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: recording-db
+                      key: username
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: recording-db
+                      key: password
+              command:
+                - sh
+                - -ec
+                - |
+                  stamp=$(date +%Y%m%d-%H%M)
+                  pg_dump -Fc -f "/backup/.$PGDATABASE-$stamp.dump" "$PGDATABASE"
+                  pg_restore --list "/backup/.$PGDATABASE-$stamp.dump" > /dev/null
+                  mv "/backup/.$PGDATABASE-$stamp.dump" "/backup/$PGDATABASE-$stamp.dump"
+                  find /backup -name "$PGDATABASE-*.dump" -mtime +7 -delete
+                  ls -l /backup
+              resources:
+                requests:
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              hostPath:
+                path: /home/k3s-backups/recording-staging
+                type: DirectoryOrCreate
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-from-backup
+  namespace: recording-staging
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: postgres-backup
+      ports:
+        - protocol: TCP
+          port: 5432

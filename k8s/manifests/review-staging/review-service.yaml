@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review-service
+  namespace: review-staging
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: review-service
+  template:
+    metadata:
+      labels:
+        app: review-service
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: review-service
+          # Built from main and imported into K3s, like recording-service:
+          #   ./gradlew bootJar && docker build -t review-service:<short-sha> .
+          #   docker save review-service:<short-sha> | ssh rocky sudo k3s ctr images import -
+          image: docker.io/library/review-service:REPLACE_ME
+          imagePullPolicy: Never
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/review
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: review-db
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: review-db
+                  key: password
+            - name: IDENTITY_JWKS_URI
+              value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks
+            - name: RECORDING_FEED_URL
+              value: http://recording-service.recording-staging.svc.cluster.local
+            - name: RECORDING_FEED_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: recording-feed
+                  key: token
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+          resources:
+            requests:
+              cpu: 200m
+              memory: 320Mi
+            limits:
+              memory: 640Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: review-service
+  namespace: review-staging
+spec:
+  type: ClusterIP
+  selector:
+    app: review-service
+  ports:
+    - port: 80
+      targetPort: http

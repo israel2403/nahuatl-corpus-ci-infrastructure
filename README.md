@@ -197,7 +197,7 @@ uses the five pinned charts below. You can render them locally with
 | opensearch-project/opensearch | 3.11.0 |
 | opensearch-project/opensearch-dashboards | 3.10.0 |
 | grafana/loki | 7.6.0 |
-| grafana/grafana | 10.5.15 |
+| grafana-community/grafana | 15.0.0 |
 | fluent/fluent-bit | 0.59.0 |
 
 From the laptop, run `scripts/observability-tunnel.sh` and keep it open while using

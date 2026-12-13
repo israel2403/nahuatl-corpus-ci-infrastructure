@@ -218,3 +218,51 @@ open **Registros de servicios**, select a service, and enter the request ID in
 Run `scripts/uninstall-observability.sh` on Rocky to remove the workloads and their
 manifests. It keeps the namespace, quota, and credential Secrets. It asks separately
 whether to delete the data PVCs.
+
+## Kafka (phase 2)
+
+Rocky2 runs Strimzi 1.3.1, a single Kafka 4.3.2 KRaft broker/controller with a
+20 GiB `local-path` volume, and Kafbat UI v1.5.1. The only client listener uses
+TLS and SCRAM-SHA-512 on TCP 9093. Strimzi creates the topic ACLs and user Secrets
+in `kafka`. Application integration and Secret distribution start in phase 3.
+
+On Rocky, with the `kafka` namespace and its quota already present, run:
+
+```sh
+scripts/install-kafka.sh
+```
+
+From the laptop, open `scripts/observability-tunnel.sh` and visit
+`http://localhost:8080`. Kafbat is read-only. Log in as `admin`. To read the
+generated password, run this command yourself in your terminal on Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n kafka get secret kafka-ui-login -o jsonpath='{.data.password}' | base64 -d
+```
+
+### Kafka lab
+
+Run these commands from the checkout on Rocky:
+
+1. Run `scripts/kafka-lab.sh produce 12` to send 12 keyed records to `lab.exercise`.
+2. Run `scripts/kafka-lab.sh consume lab-demo`. The output shows each record's
+   partition, offset, key, and value. A new group starts at the earliest retained
+   offset. Press Ctrl-C to stop.
+3. Run `scripts/kafka-lab.sh groups` to see committed and latest offsets and lag
+   for groups starting with `lab-`. Restarting the same group resumes at its
+   committed offsets.
+4. Start `scripts/kafka-lab.sh consume lab-demo` in two terminals. Use a third
+   terminal to run `scripts/kafka-lab.sh groups` and check how consumer IDs split
+   the three partitions after the rebalance. Run `scripts/kafka-lab.sh produce 12`
+   in that terminal to see both consumers receive records. Stop one consumer
+   with Ctrl-C and run `groups` again to see the other take over its partitions.
+
+### Logs and removal
+
+In OpenSearch Dashboards Discover, select `logs-*` and filter for
+`namespace: kafka`. In Grafana Explore, select Loki and query `{namespace="kafka"}`.
+
+Run `scripts/uninstall-kafka.sh` on Rocky to remove the Kafka workloads and
+resources. It keeps the namespace and quota, retains the Kafka UI login Secret,
+and prompts before deleting the Kafka PVC. Back up the cluster and its credentials
+before removal if you need a recoverable copy.

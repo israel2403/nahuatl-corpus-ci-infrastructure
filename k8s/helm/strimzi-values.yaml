@@ -1,0 +1,11 @@
+# The chart always watches its own release namespace.
+watchNamespaces: []
+watchAnyNamespace: false
+generateNetworkPolicy: false
+deploymentStrategy: {type: Recreate}
+nodeSelector: {tier: platform}
+tolerations:
+  - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+resources:
+  requests: {cpu: 100m, memory: 192Mi}
+  limits: {cpu: 500m, memory: 384Mi}

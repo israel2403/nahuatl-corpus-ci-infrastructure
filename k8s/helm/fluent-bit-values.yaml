@@ -82,6 +82,8 @@ config:
         Logstash_Prefix logs
         Suppress_Type_Name On
         Generate_ID On
+        # Label keys such as app and app.kubernetes.io/name clash as text vs object without this.
+        Replace_Dots On
     [OUTPUT]
         Name loki
         Match kube.*

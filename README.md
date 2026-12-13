@@ -219,16 +219,17 @@ Run `scripts/uninstall-observability.sh` on Rocky to remove the workloads and th
 manifests. It keeps the namespace, quota, and credential Secrets. It asks separately
 whether to delete the data PVCs.
 
-## Events on Kafka (phase 3a)
+## Events on Kafka (phase 3a and 3c)
 
 Wait until after the demo to deploy the Kafka-capable service images and the
-phase 3a wiring. Start with `RECORDING_KAFKA_ENABLED=false` and
-`REVIEW_SOURCE=feed`. The HTTP feed and its token remain in place.
+phase 3 wiring. Start with `IDENTITY_KAFKA_ENABLED=false`,
+`RECORDING_KAFKA_ENABLED=false`, and `REVIEW_SOURCE=feed`. The HTTP feed and its token remain in place.
 
 On Rocky, with phase 2 Kafka running, provision the local copies of each
 Strimzi user's SCRAM password and the public cluster CA:
 
 ```sh
+scripts/provision-kafka-client.sh identity-service
 scripts/provision-kafka-client.sh recording-service
 scripts/provision-kafka-client.sh review-service
 ```
@@ -258,3 +259,15 @@ To roll back the consumer, set `REVIEW_SOURCE=feed` and wait for its rollout.
 The HTTP cursor resumes where it left off, and events already handled from
 Kafka are deduplicated. Leave the relay enabled if you want Kafka history to
 continue accumulating during rollback.
+
+### Identity snapshots (phase 3c)
+
+Pause account creates and updates during the identity rollout, including bootstrap
+jobs. The migration backfills existing accounts and only the Kafka-capable image
+writes new changes to its outbox. Use the approved live image reference for the
+rollout. Once the new identity version is healthy, resume account writes and set
+`IDENTITY_KAFKA_ENABLED=true` independently of the review cutover. Wait for
+the unpublished count in `identity_service.outbox` to reach zero and verify a
+role update in Kafka UI on the compacted `identity.users` topic. Each user key
+carries a complete snapshot. To pause the publisher, set
+`IDENTITY_KAFKA_ENABLED=false`. Account writes will continue to queue.

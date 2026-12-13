@@ -4,9 +4,10 @@ set -euo pipefail
 umask 077
 
 case "${1:-}" in
+    identity-service) namespace=identity-staging ;;
     recording-service) namespace=recording-staging ;;
     review-service) namespace=review-staging ;;
-    *) printf 'Usage: %s recording-service|review-service\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s identity-service|recording-service|review-service\n' "$0" >&2; exit 2 ;;
 esac
 if [[ $# != 1 ]]; then
     printf 'Expected exactly one service name.\n' >&2

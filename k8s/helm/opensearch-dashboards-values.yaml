@@ -1,0 +1,32 @@
+fullnameOverride: opensearch-dashboards
+replicaCount: 1
+opensearchHosts: https://opensearch:9200
+nodeSelector: {tier: platform}
+tolerations:
+  - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "1", memory: 512Mi}
+service:
+  type: ClusterIP
+extraEnvs:
+  - {name: NODE_OPTIONS, value: "--max-old-space-size=320"}
+  - name: DASHBOARDS_PASSWORD
+    valueFrom:
+      secretKeyRef: {name: observability-dashboards-server, key: password}
+secretMounts:
+  - name: log-ca
+    secretName: observability-opensearch-ca
+    path: /usr/share/opensearch-dashboards/config/log-ca
+config:
+  opensearch_dashboards.yml: |
+    server.host: "0.0.0.0"
+    opensearch.hosts: ["https://opensearch:9200"]
+    opensearch.username: dashboards_server
+    opensearch.password: ${DASHBOARDS_PASSWORD}
+    opensearch.ssl.verificationMode: full
+    opensearch.ssl.certificateAuthorities: ["/usr/share/opensearch-dashboards/config/log-ca/ca.crt"]
+    opensearch.requestHeadersAllowlist: [authorization, securitytenant]
+    opensearch_security.multitenancy.enabled: true
+    opensearch_security.multitenancy.tenants.preferred: [Global]
+    opensearch_security.cookie.secure: false

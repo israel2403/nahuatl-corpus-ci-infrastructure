@@ -164,3 +164,57 @@ kubectl -n recording-staging scale deploy/recording-service --replicas=1
 `k8s/manifests/platform-namespaces.yaml` creates `observability`, `kafka`, `storage`, `corpus` and
 `localstack`, each with a memory `ResourceQuota` and a `LimitRange`, so the platform pieces cannot
 take memory from the application services.
+
+## Logs (phase 1a)
+
+Fluent Bit runs on both K3s nodes and ships CRI container logs to OpenSearch and Loki.
+It enriches logs with Kubernetes metadata, filters health probes, and skips logs from
+`observability` to prevent feedback loops. OpenSearch, Dashboards, Loki, Grafana and the
+setup Job run on Rocky2. OpenSearch uses a 15 GiB `local-path` PVC and Loki uses 5 GiB.
+Grafana's data source and dashboard are provisioned from the checkout. Grafana UI edits
+and preferences are ephemeral. OpenSearch ISM deletes daily indices after 14 days and
+the Loki compactor expires entries after 14 days.
+
+On Rocky2, set `vm.max_map_count=262144` before installation. On Rocky, ensure Helm,
+OpenSSL, and `htpasswd` (from `httpd-tools`) are available and the `observability`
+namespace and quota already exist. Run this from the checkout on Rocky:
+
+```sh
+scripts/install-observability.sh
+```
+
+The installer generates passwords and the private OpenSearch CA and node key on Rocky
+and stores the credentials and node key in Kubernetes Secrets. Back up those Secrets
+with the data volumes. The node certificate is valid for five years. Replace the
+certificate and update the client trust before it expires. Keep the CA and node TLS
+Secrets together if restoring a backup. Rerun the installer to recreate the setup Job
+and refresh the index template, retention policy and saved objects. The installer
+uses the five pinned charts below. You can render them locally with
+`scripts/install-observability.sh --render` using Helm and access to the chart repos.
+
+| Chart | Version |
+|---|---|
+| opensearch-project/opensearch | 3.11.0 |
+| opensearch-project/opensearch-dashboards | 3.10.0 |
+| grafana/loki | 7.6.0 |
+| grafana-community/grafana | 15.0.0 |
+| fluent/fluent-bit | 0.59.0 |
+
+From the laptop, run `scripts/observability-tunnel.sh` and keep it open while using
+Dashboards at `http://localhost:5601` and Grafana at `http://localhost:3000`.
+Both UI usernames are `admin`. To read each password yourself, type the corresponding
+command in your own terminal on Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n observability get secret observability-opensearch-admin -o jsonpath='{.data.password}' | base64 -d
+sudo -n /usr/local/bin/k3s kubectl -n observability get secret observability-grafana-admin -o jsonpath='{.data.password}' | base64 -d
+```
+
+In Dashboards, open the Global tenant for the `logs-*` data view, saved searches and
+error dashboard. Replace `REPLACE_WITH_REQUEST_ID` in the request search. In Grafana,
+open **Registros de servicios**, select a service, and enter the request ID in
+**Identificador de petición**.
+
+Run `scripts/uninstall-observability.sh` on Rocky to remove the workloads and their
+manifests. It keeps the namespace, quota, and credential Secrets. It asks separately
+whether to delete the data PVCs.

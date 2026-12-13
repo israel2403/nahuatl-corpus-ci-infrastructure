@@ -1,0 +1,56 @@
+deploymentMode: SingleBinary
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+    ring:
+      kvstore: {store: inmemory}
+  structuredConfig:
+    memberlist:
+      join_members: []
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: {prefix: loki_index_, period: 24h}
+  limits_config:
+    retention_period: 336h
+    allow_structured_metadata: false
+  compactor:
+    working_directory: /var/loki/compactor
+    retention_enabled: true
+    delete_request_store: filesystem
+    retention_delete_worker_count: 4
+singleBinary:
+  replicas: 1
+  nodeSelector: {tier: platform}
+  tolerations:
+    - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  persistence:
+    storageClass: local-path
+    size: 5Gi
+    enableStatefulSetAutoDeletePVC: false
+    labels: {nahuatl.dev/log-data: loki}
+read: {replicas: 0}
+write: {replicas: 0}
+backend: {replicas: 0}
+gateway: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+minio: {enabled: false}
+monitoring:
+  selfMonitoring:
+    enabled: false
+    grafanaAgent: {installOperator: false}
+  serviceMonitor: {enabled: false}
+sidecar:
+  rules: {enabled: false}

@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: observability-setup
+  namespace: observability
+spec:
+  ttlSecondsAfterFinished: 300
+  activeDeadlineSeconds: 285
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: observability-setup
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: setup
+          image: python:3.12-alpine
+          command: [python, -B, /assets/setup.py]
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: assets, mountPath: /assets, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: assets
+          configMap: {name: observability-setup}
+        - name: credentials
+          secret: {secretName: observability-opensearch-admin}
+        - name: ca
+          secret: {secretName: observability-opensearch-ca}

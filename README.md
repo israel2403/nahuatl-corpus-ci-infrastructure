@@ -266,3 +266,86 @@ Run `scripts/uninstall-kafka.sh` on Rocky to remove the Kafka workloads and
 resources. It keeps the namespace and quota, retains the Kafka UI login Secret,
 and prompts before deleting the Kafka PVC. Back up the cluster and its credentials
 before removal if you need a recoverable copy.
+
+## Object storage (phase 4.0)
+
+SeaweedFS `4.57` (official chart `4.57.0`) runs one master, one volume server,
+and one filer with the S3 gateway on Rocky2. The three `local-path` PVCs hold
+master metadata (1 GiB), filer metadata (5 GiB), and audio data (100 GiB).
+Replication `000` keeps one primary copy. Rocky holds the nightly mirror.
+Recording-service continues using its filesystem volume in this phase.
+
+On Rocky, with the `storage` namespace and quota in place, confirm
+`/home/k3s-backups/storage` exists as a root-owned directory with mode 0700
+and the existing SELinux `container_file_t` rule applies. Install from the
+checkout:
+
+```sh
+scripts/install-storage.sh
+```
+
+The setup Job creates `recordings`, `cleaned`, and `corpus-releases`, enables
+and checks S3 versioning on `recordings`, and tests the identity grants.
+The endpoint is `http://storage-filer.storage.svc:8333` inside the cluster.
+Use the laptop's `scripts/observability-tunnel.sh` to open the filer UI at
+`http://localhost:8888`.
+
+| Identity | Read and list | Write |
+|---|---|---|
+| `recording-service` | `recordings` | `recordings` |
+| `audio-cleaning` | `recordings`, `cleaned` | `cleaned` |
+| `corpus-export` | All three buckets | `corpus-releases` |
+| `backup` | All three buckets | None |
+| `admin` | All three buckets | All three buckets and bucket administration |
+
+The setup Job is the only client that uses `admin`. The server generates
+each key pair and stores it in a Secret named `s3-<identity>`. To read a pair
+yourself, run the following in a private terminal on Rocky and choose the
+Secret for the operation:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n storage get secret s3-recording-service -o jsonpath='{.data.accessKey}' | base64 -d
+sudo -n /usr/local/bin/k3s kubectl -n storage get secret s3-recording-service -o jsonpath='{.data.secretKey}' | base64 -d
+```
+
+### Backup and restore
+
+At 03:30 America/Mexico_City, `s3-backup` runs `rclone sync` on Rocky and logs
+object counts and byte totals. The destination is
+`/home/k3s-backups/storage/<bucket>`. The mirror contains the current
+objects and follows source deletions. Historical versions remain in the
+primary `recordings` bucket.
+
+To restore `recordings`, start a loopback S3 port-forward in a terminal on
+Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n storage port-forward svc/storage-filer 8333:8333
+```
+
+In a second private shell with AWS CLI and read access to the backup directory,
+run the commands below. Replace `path/to/audio.wav` with the object key.
+Use the corresponding bucket writer Secret for `cleaned` or `corpus-releases`.
+Run either the single-object or the whole-bucket copy. The recursive copy
+preserves additional objects already on the server.
+
+```sh
+(
+  set +x
+  set -euo pipefail
+  k() { sudo -n /usr/local/bin/k3s kubectl -n storage "$@"; }
+  AWS_ACCESS_KEY_ID=$(k get secret s3-recording-service -o jsonpath='{.data.accessKey}' | base64 -d)
+  AWS_SECRET_ACCESS_KEY=$(k get secret s3-recording-service -o jsonpath='{.data.secretKey}' | base64 -d)
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=us-east-1
+  # One object
+  aws --endpoint-url http://127.0.0.1:8333 s3 cp \
+    /home/k3s-backups/storage/recordings/path/to/audio.wav s3://recordings/path/to/audio.wav
+  # Or the entire bucket
+  aws --endpoint-url http://127.0.0.1:8333 s3 cp --recursive \
+    /home/k3s-backups/storage/recordings/ s3://recordings/
+)
+```
+
+For a rollback or removal, run `scripts/uninstall-storage.sh` on Rocky. It
+retains the namespace, quota, credentials, and backup directory. Type
+`DELETE` only if the primary PVCs and their audio can be discarded.

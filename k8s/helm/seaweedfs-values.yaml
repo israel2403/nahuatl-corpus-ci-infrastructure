@@ -1,0 +1,75 @@
+# SeaweedFS chart 4.57.0. Single-copy storage fits Rocky2; Rocky keeps the nightly copy.
+global:
+  seaweedfs:
+    enableReplication: false
+    automountServiceAccountToken: false
+    monitoring:
+      enabled: false
+master:
+  enabled: true
+  replicas: 1
+  defaultReplication: "000"
+  data: {type: persistentVolumeClaim, storageClass: local-path, size: 1Gi}
+  logs: {type: emptyDir}
+  ingress: {enabled: false}
+  nodeSelector: |
+    tier: platform
+  tolerations: |
+    - key: nahuatl.dev/internal
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+volume:
+  enabled: true
+  replicas: 1
+  dataDirs:
+    - {name: data, type: persistentVolumeClaim, storageClass: local-path, size: 100Gi, maxVolumes: 0}
+  idx: {}
+  resizeHook: {enabled: false}
+  ingress: {enabled: false}
+  nodeSelector: |
+    tier: platform
+  tolerations: |
+    - key: nahuatl.dev/internal
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "1", memory: 384Mi}
+filer:
+  enabled: true
+  replicas: 1
+  defaultReplicaPlacement: "000"
+  data: {type: persistentVolumeClaim, storageClass: local-path, size: 5Gi}
+  logs: {type: emptyDir}
+  ingress: {enabled: false}
+  nodeSelector: |
+    tier: platform
+  tolerations: |
+    - key: nahuatl.dev/internal
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  s3:
+    enabled: true
+    enableAuth: true
+    existingConfigSecret: seaweedfs-s3-identities
+    mqBroker: false
+    mqBrokerPort: 0
+    configReloader: {enabled: false}
+    createBuckets: []
+s3: {enabled: false}
+sftp: {enabled: false}
+admin: {enabled: false}
+worker: {enabled: false}
+allInOne: {enabled: false}
+vector: {enabled: false}
+cosi: {enabled: false}
+networkPolicy: {enabled: false}

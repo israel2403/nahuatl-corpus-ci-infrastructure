@@ -1,0 +1,145 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-scripts
+  namespace: storage
+data:
+  setup.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    umask 077
+    scratch=$(mktemp -d)
+    prefix=.storage-check-${scratch##*/}
+    stage=startup
+
+    api() (
+        identity=$1
+        shift
+        args=()
+        if [[ $identity == anonymous ]]; then
+            args+=(--no-sign-request)
+        else
+            AWS_ACCESS_KEY_ID=$(cat "/keys/$identity/accessKey")
+            AWS_SECRET_ACCESS_KEY=$(cat "/keys/$identity/secretKey")
+            export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+        fi
+        aws --endpoint-url "$S3_ENDPOINT" --cli-connect-timeout 5 --cli-read-timeout 10 \
+            "${args[@]}" s3api "$@"
+    )
+
+    cleanup() {
+        status=$?
+        trap - EXIT
+        while IFS=' ' read -r bucket key version; do
+            args=()
+            if [[ -n $version && $version != None ]]; then
+                args+=(--version-id "$version")
+            fi
+            if ! api admin delete-object --bucket "$bucket" --key "$key" "${args[@]}" >/dev/null 2>&1; then
+                printf 'Could not remove the setup probe from %s.\n' "$bucket" >&2
+                status=1
+            fi
+        done < "$scratch/objects"
+        rm -rf -- "$scratch"
+        if (( status != 0 )); then
+            printf 'Storage setup failed at %s.\n' "$stage" >&2
+        fi
+        exit "$status"
+    }
+    export AWS_CONFIG_FILE="$scratch/aws-config"
+    printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
+    : > "$scratch/objects"
+    trap cleanup EXIT
+    printf 'SeaweedFS setup access check\n' > "$scratch/body"
+
+    attempt=0
+    until api admin list-buckets >/dev/null 2>&1; do
+        attempt=$((attempt + 1))
+        [[ $attempt -lt 30 ]] || exit 1
+        sleep 2
+    done
+    buckets=(recordings cleaned corpus-releases)
+    for bucket in "${buckets[@]}"; do
+        stage="create $bucket"
+        if ! api admin head-bucket --bucket "$bucket" >/dev/null 2>"$scratch/error"; then
+            [[ $(< "$scratch/error") =~ \(404\)|\(NoSuchBucket\) ]]
+            api admin create-bucket --bucket "$bucket" >/dev/null 2>&1
+        fi
+    done
+    stage='enable and verify recordings versioning'
+    api admin put-bucket-versioning --bucket recordings --versioning-configuration Status=Enabled >/dev/null 2>&1
+    [[ $(api admin get-bucket-versioning --bucket recordings --query Status --output text 2>/dev/null) == Enabled ]]
+
+    put() {
+        local identity=$1 bucket=$2 key=$3 version
+        version=$(api "$identity" put-object --bucket "$bucket" --key "$key" --body "$scratch/body" \
+            --query VersionId --output text 2>"$scratch/error") || return 1
+        printf '%s %s %s\n' "$bucket" "$key" "$version" >> "$scratch/objects"
+        if [[ $bucket == recordings && ( -z $version || $version == None ) ]]; then
+            return 1
+        fi
+    }
+    read_list() {
+        local identity=$1 bucket=$2
+        stage="$identity read and list $bucket"
+        api "$identity" get-object --bucket "$bucket" --key "$prefix-seed" "$scratch/download" >/dev/null 2>&1
+        [[ $(< "$scratch/body") == $(< "$scratch/download") ]]
+        [[ $(api "$identity" list-objects-v2 --bucket "$bucket" --prefix "$prefix-seed" \
+            --query KeyCount --output text 2>/dev/null) == 1 ]]
+    }
+    write_allowed() {
+        stage="$1 write $2"
+        put "$1" "$2" "$prefix-$1"
+    }
+    write_denied() {
+        stage="$1 denied write to $2"
+        if put "$1" "$2" "$prefix-denied-$1"; then
+            exit 1
+        fi
+        [[ $(< "$scratch/error") =~ \(AccessDenied\)|\(403\) ]]
+    }
+    read_denied() {
+        stage="$1 denied read from $2"
+        if api "$1" get-object --bucket "$2" --key "$prefix-seed" "$scratch/download" > /dev/null 2>"$scratch/error"; then
+            exit 1
+        fi
+        [[ $(< "$scratch/error") =~ \(AccessDenied\)|\(403\) ]]
+    }
+    for bucket in "${buckets[@]}"; do
+        stage="admin seed $bucket"
+        put admin "$bucket" "$prefix-seed"
+        read_list admin "$bucket"
+        read_list backup "$bucket"
+    done
+    read_list recording-service recordings
+    write_allowed recording-service recordings
+    read_denied recording-service cleaned
+    read_list audio-cleaning recordings
+    read_list audio-cleaning cleaned
+    write_allowed audio-cleaning cleaned
+    write_denied audio-cleaning recordings
+    read_list corpus-export recordings
+    read_list corpus-export cleaned
+    read_list corpus-export corpus-releases
+    write_allowed corpus-export corpus-releases
+    write_denied corpus-export cleaned
+    write_denied backup corpus-releases
+    # The admin identity has unrestricted access; verify anonymous access is rejected.
+    read_denied anonymous recordings
+    printf 'Storage buckets, versioning and S3 permissions verified.\n'
+  backup.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    for bucket in recordings cleaned corpus-releases; do
+        target="/backup/$bucket"
+        mkdir -p "$target"
+        if ! rclone sync "storage:$bucket" "$target" --config /dev/null \
+            --s3-no-check-bucket --transfers 2 --checkers 2 --buffer-size 4Mi \
+            --max-backlog 1024 >/dev/null 2>&1; then
+            printf 'Backup failed for %s.\n' "$bucket" >&2
+            exit 1
+        fi
+        printf '%s backup size:\n' "$bucket"
+        rclone size "$target" --config /dev/null --json 2>/dev/null
+    done

@@ -47,7 +47,7 @@ if ! exists "$security"; then
     cd "$scratch/security"
     for type in internalusers roles rolesmapping actiongroups tenants nodesdn whitelist audit allowlist; do
         file=$type.yml
-        case "$type" in internalusers) file=internal_users.yml;; rolesmapping) file=roles_mapping.yml;; nodesdn) file=nodes_dn.yml;; esac
+        case "$type" in internalusers) file=internal_users.yml;; actiongroups) file=action_groups.yml;; rolesmapping) file=roles_mapping.yml;; nodesdn) file=nodes_dn.yml;; esac
         printf '_meta: {type: "%s", config_version: 2}\n' "$type" > "$file"
     done
     for entry in opensearch-admin:admin dashboards-server:dashboards_server fluent-bit-writer:fluent_bit; do

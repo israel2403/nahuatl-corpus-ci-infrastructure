@@ -1,0 +1,91 @@
+kind: DaemonSet
+fullnameOverride: fluent-bit
+tolerations:
+  - operator: Exists
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 500m, memory: 128Mi}
+env:
+  - name: LOG_WRITER_PASSWORD
+    valueFrom:
+      secretKeyRef: {name: observability-fluent-bit-writer, key: password}
+  - name: NODE_NAME
+    valueFrom:
+      fieldRef: {fieldPath: spec.nodeName}
+daemonSetVolumes:
+  - name: varlog
+    hostPath: {path: /var/log, type: Directory}
+daemonSetVolumeMounts:
+  - {name: varlog, mountPath: /var/log, readOnly: true}
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL], add: [DAC_READ_SEARCH]}
+  # Rocky's SELinux container domain cannot read host CRI log labels.
+  seLinuxOptions: {type: spc_t}
+hotReload: {enabled: false}
+extraVolumes:
+  - name: log-ca
+    secret: {secretName: observability-opensearch-ca}
+extraVolumeMounts:
+  - {name: log-ca, mountPath: /etc/log-ca, readOnly: true}
+luaScripts:
+  classify.lua: |
+    function classify(tag, timestamp, record)
+      local k = record["kubernetes"] or {}
+      record["namespace"] = k["namespace_name"] or "unknown"
+      record["service"] = (k["labels"] or {})["app.kubernetes.io/name"]
+                          or (k["labels"] or {})["app"] or k["container_name"] or "unknown"
+      record["node"] = os.getenv("NODE_NAME")
+      return 2, timestamp, record
+    end
+config:
+  inputs: |
+    [INPUT]
+        Name tail
+        Tag kube.*
+        Path /var/log/containers/*.log
+        Exclude_Path /var/log/containers/*_observability_*.log
+        multiline.parser cri
+        Mem_Buf_Limit 16MB
+        Skip_Long_Lines On
+  filters: |
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Kube_Tag_Prefix kube.var.log.containers.
+        Merge_Log On
+        Merge_Log_Key event
+        Labels On
+        Annotations Off
+    [FILTER]
+        Name grep
+        Match kube.*
+        Exclude log (kube-probe|/actuator/health|/healthz|/ready)
+    [FILTER]
+        Name lua
+        Match kube.*
+        script /fluent-bit/scripts/classify.lua
+        call classify
+  outputs: |
+    [OUTPUT]
+        Name opensearch
+        Match kube.*
+        Host opensearch
+        Port 9200
+        TLS On
+        TLS.Verify On
+        TLS.Verify_Hostname On
+        TLS.CA_File /etc/log-ca/ca.crt
+        HTTP_User fluent_bit
+        HTTP_Passwd ${LOG_WRITER_PASSWORD}
+        Logstash_Format On
+        Logstash_Prefix logs
+        Suppress_Type_Name On
+        Generate_ID On
+    [OUTPUT]
+        Name loki
+        Match kube.*
+        Host loki
+        Port 3100
+        Labels namespace=$namespace,app=$service,node=$node
+        Auto_Kubernetes_Labels Off

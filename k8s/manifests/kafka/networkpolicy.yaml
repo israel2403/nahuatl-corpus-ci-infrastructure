@@ -150,3 +150,21 @@ spec:
             matchLabels: {strimzi.io/name: platform-kafka}
       ports:
         - {port: 9093, protocol: TCP}
+---
+# The broker reads its certificates and trust bundle Secrets from the Kubernetes API at startup.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: broker-api-egress, namespace: kafka}
+spec:
+  podSelector:
+    matchLabels: {strimzi.io/name: platform-kafka}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.43.0.1/32}
+      ports:
+        - {port: 443, protocol: TCP}
+    - to:
+        - ipBlock: {cidr: 192.168.1.66/32}
+      ports:
+        - {port: 6443, protocol: TCP}

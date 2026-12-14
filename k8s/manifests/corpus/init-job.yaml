@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: mongodb-init, namespace: corpus}
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 360
+  ttlSecondsAfterFinished: 900
+  template:
+    metadata:
+      labels: {app: mongodb-init}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: init
+          image: mongo:8.0.40-noble
+          command: [sh, -ec, 'if ! mongosh --nodb --norc --quiet --file /scripts/init.js >/dev/null 2>&1; then printf "MongoDB replica set or user initialization failed.\n" >&2; exit 1; fi; printf "MongoDB replica set and users are ready.\n"']
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: OPENSSL_FORCE_FIPS_MODE, value: "0"}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            # mongosh (Node.js) is OOM-killed at 192Mi.
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: admin, mountPath: /keys/admin, readOnly: true}
+            - {name: app, mountPath: /keys/app, readOnly: true}
+            - {name: backup, mountPath: /keys/backup, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap: {name: mongo-scripts}
+        - name: admin
+          secret: {secretName: mongodb-admin}
+        - name: app
+          secret: {secretName: mongodb-corpus-service}
+        - name: backup
+          secret: {secretName: mongodb-backup}

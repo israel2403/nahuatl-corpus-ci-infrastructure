@@ -349,3 +349,72 @@ preserves additional objects already on the server.
 For a rollback or removal, run `scripts/uninstall-storage.sh` on Rocky. It
 retains the namespace, quota, credentials, and backup directory. Type
 `DELETE` only if the primary PVCs and their audio can be discarded.
+
+## Corpus database (phase 4.1)
+
+MongoDB `8.0.40` runs on Rocky2 as a single-member replica set named `rs0`,
+with a 10 GiB `local-path` PVC and a 256 MiB WiredTiger cache. The internal
+member address is `mongodb-0.mongodb.corpus.svc.cluster.local:27017`.
+The ClusterIP client endpoint is `mongodb-client.corpus.svc:27017`.
+
+On Rocky, create `/home/k3s-backups/corpus` as a root-owned mode 0700
+directory with the `container_file_t` policy for the backup tree. With the
+`corpus` namespace and quota already in place, run:
+
+```sh
+scripts/install-corpus-db.sh
+```
+
+The official image creates the first root user on a loopback-only temporary
+server when the PVC is empty. The init Job authenticates with that user,
+initiates `rs0`, waits for PRIMARY, and creates the scoped users. Reinstalling
+preserves existing credentials.
+
+| User | Authentication database | Role | Secret |
+|---|---|---|---|
+| `corpus-admin` | `admin` | `root`, for bootstrap and recovery | `mongodb-admin` |
+| `corpus-service` | `corpus` | `readWrite` on `corpus` | `mongodb-corpus-service` |
+| `corpus-backup` | `admin` | `backup` | `mongodb-backup` |
+
+Open `scripts/observability-tunnel.sh` from the laptop. Use the scoped
+`corpus-service` user for inspection. Read its password yourself in a
+private terminal on Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n corpus get secret mongodb-corpus-service -o jsonpath='{.data.password}' | base64 -d
+```
+
+Connect with `mongosh` and enter the password at the hidden prompt:
+
+```sh
+mongosh 'mongodb://127.0.0.1:27017/corpus?directConnection=true&authSource=corpus' --username corpus-service
+```
+
+In Compass, use the same URI and set the username and password in the
+authentication fields. Direct connection keeps the client on the tunnel
+when the replica set advertises its cluster-only member address.
+
+### Corpus backups and restore
+
+At 03:15 America/Mexico_City, the CronJob writes a compressed archive of
+the `corpus` database on Rocky under `/home/k3s-backups/corpus`. It checks
+the gzip stream and runs `mongorestore --dryRun` before publishing the file,
+then removes archives older than seven days. Archive timestamps are UTC.
+This is a logical database dump without an oplog or account definitions.
+
+To restore, ensure the destination is initialized and pause corpus writers.
+On Rocky, open a loopback forward with
+`sudo -n /usr/local/bin/k3s kubectl -n corpus port-forward svc/mongodb-client 27017:27017`.
+In a separate shell with read access to the archive, choose the file and
+run the following. Use the password in `mongodb-admin` at the hidden prompt.
+`--drop` replaces collections included in the archive.
+
+```sh
+mongorestore --uri 'mongodb://127.0.0.1:27017/?directConnection=true' --username corpus-admin \
+  --authenticationDatabase admin --drop --stopOnError --nsInclude 'corpus.*' \
+  --archive=/home/k3s-backups/corpus/corpus-REPLACE_WITH_TIMESTAMP.archive.gz --gzip
+```
+
+Run `scripts/uninstall-corpus-db.sh` on Rocky to stop and remove the
+workloads. It preserves the namespace, quota, Secrets, and backup directory.
+It removes the primary PVC only when you type `DELETE`.

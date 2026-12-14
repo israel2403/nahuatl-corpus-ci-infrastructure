@@ -4,7 +4,8 @@ set -euo pipefail
 # port-forwards on Rocky too.
 exec ssh -tt -o ExitOnForwardFailure=yes \
     -L 127.0.0.1:5601:127.0.0.1:5601 -L 127.0.0.1:3000:127.0.0.1:3000 \
-    -L 127.0.0.1:8080:127.0.0.1:8080 -L 127.0.0.1:8888:127.0.0.1:8888 rocky '
+    -L 127.0.0.1:8080:127.0.0.1:8080 -L 127.0.0.1:8888:127.0.0.1:8888 \
+    -L 127.0.0.1:27017:127.0.0.1:27017 rocky '
 set -eu
 sudo -n /usr/local/bin/k3s kubectl -n observability port-forward svc/opensearch-dashboards 5601:5601 &
 first=$!
@@ -20,6 +21,10 @@ if [ -n "$(sudo -n /usr/local/bin/k3s kubectl -n kafka get svc kafka-ui --ignore
 fi
 if [ -n "$(sudo -n /usr/local/bin/k3s kubectl -n storage get svc storage-filer --ignore-not-found -o name)" ]; then
     sudo -n /usr/local/bin/k3s kubectl -n storage port-forward svc/storage-filer 8888:8888 &
+    set -- "$@" "$!"
+fi
+if [ -n "$(sudo -n /usr/local/bin/k3s kubectl -n corpus get svc mongodb-client --ignore-not-found -o name)" ]; then
+    sudo -n /usr/local/bin/k3s kubectl -n corpus port-forward svc/mongodb-client 27017:27017 &
     set -- "$@" "$!"
 fi
 wait -n "$@"

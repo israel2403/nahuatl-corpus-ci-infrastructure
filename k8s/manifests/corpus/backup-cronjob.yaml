@@ -1,0 +1,51 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: mongodb-backup, namespace: corpus}
+spec:
+  schedule: "15 3 * * *"
+  timeZone: America/Mexico_City
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {app: mongodb-backup}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector: {tier: apps}
+          securityContext:
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: mongo:8.0.40-noble
+              command: [/bin/sh, /scripts/backup.sh]
+              env:
+                - {name: OPENSSL_FORCE_FIPS_MODE, value: "0"}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 192Mi}
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: credentials, mountPath: /keys, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+                - {name: backup, mountPath: /backup}
+          volumes:
+            - name: scripts
+              configMap: {name: mongo-scripts}
+            - name: credentials
+              secret: {secretName: mongodb-backup}
+            - name: tmp
+              emptyDir: {sizeLimit: 16Mi}
+            - name: backup
+              hostPath: {path: /home/k3s-backups/corpus, type: Directory}

@@ -1,0 +1,99 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: mongo-scripts, namespace: corpus}
+data:
+  init.js: |
+    const fs = require("node:fs");
+    // mongosh has no assert.commandWorked (legacy shell only); fail with the server's code instead.
+    function commandOk(result) {
+      if (result && result.ok === 1) return result;
+      const error = new Error((result && result.errmsg) || "command failed");
+      error.code = result && result.code;
+      error.codeName = result && result.codeName;
+      throw error;
+    }
+    const member = "mongodb-0.mongodb.corpus.svc.cluster.local:27017";
+    const key = (identity, field) => fs.readFileSync("/keys/" + identity + "/" + field, "utf8");
+    const adminUri = "mongodb://" + encodeURIComponent(key("admin", "username")) + ":" +
+      encodeURIComponent(key("admin", "password")) + "@" + member +
+      "/admin?directConnection=true&serverSelectionTimeoutMS=3000";
+
+    function connectAdmin() {
+      for (let attempt = 0; attempt < 30; ++attempt) {
+        try {
+          const admin = new Mongo(adminUri).getDB("admin");
+          commandOk(admin.runCommand({connectionStatus: 1}));
+          return admin;
+        } catch (_) {
+          sleep(2000);
+        }
+      }
+      throw new Error("Authenticated server not reachable");
+    }
+
+    const admin = connectAdmin();
+    let uninitialized = false;
+    try {
+      commandOk(admin.runCommand({replSetGetStatus: 1}));
+    } catch (error) {
+      if (error.code !== 94 && error.codeName !== "NotYetInitialized") throw error;
+      uninitialized = true;
+    }
+    if (uninitialized) {
+      commandOk(admin.runCommand({
+        replSetInitiate: {_id: "rs0", members: [{_id: 0, host: member}]},
+      }));
+    }
+
+    let primary = false;
+    for (let attempt = 0; attempt < 60; ++attempt) {
+      const hello = admin.runCommand({hello: 1});
+      if (hello.isWritablePrimary && hello.setName === "rs0" && hello.me === member) {
+        primary = true;
+        break;
+      }
+      sleep(1000);
+    }
+    if (!primary) throw new Error("Replica set member did not become PRIMARY");
+
+    for (const [identity, database, role] of [
+      ["app", "corpus", "readWrite"],
+      ["backup", "admin", "backup"],
+    ]) {
+      const db = admin.getSiblingDB(database);
+      const username = key(identity, "username");
+      if (db.getUser(username) === null) {
+        db.createUser({user: username, pwd: key(identity, "password"), roles: [{role, db: database}]});
+      }
+    }
+  backup.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    scratch=$(mktemp -d)
+    archive=$(mktemp /backup/.corpus-XXXXXXXX)
+    trap 'rm -rf "$scratch"; rm -f "$archive"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    # Password file consumed by the MongoDB tools, never passed as a command argument.
+    password=$(cat /keys/password)
+    username=$(cat /keys/username)
+    case "$password" in ""|*[!0-9a-f]*) printf 'Invalid backup credential format.\n' >&2; exit 1;; esac
+    printf 'password: "%s"\n' "$password" > "$scratch/tools.yaml"
+    unset password
+    host=rs0/mongodb-client.corpus.svc:27017
+    if ! mongodump --config="$scratch/tools.yaml" --host="$host" --username="$username" \
+        --authenticationDatabase=admin --numParallelCollections=1 --db=corpus --archive="$archive" --gzip >/dev/null 2>&1; then
+      printf 'MongoDB corpus dump failed.\n' >&2
+      exit 1
+    fi
+    if ! gzip -t "$archive" || ! mongorestore --config="$scratch/tools.yaml" --host="$host" \
+        --username="$username" --authenticationDatabase=admin --archive="$archive" --gzip --dryRun >/dev/null 2>&1; then
+      printf 'MongoDB corpus archive verification failed.\n' >&2
+      exit 1
+    fi
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    target="/backup/corpus-$stamp.archive.gz"
+    mv "$archive" "$target"
+    find /backup -maxdepth 1 -type f -name 'corpus-*.archive.gz' -mmin +10080 -delete
+    printf 'MongoDB corpus archive verified: %s bytes.\n' "$(wc -c < "$target")"

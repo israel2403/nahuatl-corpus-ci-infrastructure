@@ -4,6 +4,14 @@ metadata: {name: mongo-scripts, namespace: corpus}
 data:
   init.js: |
     const fs = require("node:fs");
+    // mongosh has no assert.commandWorked (legacy shell only); fail with the server's code instead.
+    function commandOk(result) {
+      if (result && result.ok === 1) return result;
+      const error = new Error((result && result.errmsg) || "command failed");
+      error.code = result && result.code;
+      error.codeName = result && result.codeName;
+      throw error;
+    }
     const member = "mongodb-0.mongodb.corpus.svc.cluster.local:27017";
     const key = (identity, field) => fs.readFileSync("/keys/" + identity + "/" + field, "utf8");
     const adminUri = "mongodb://" + encodeURIComponent(key("admin", "username")) + ":" +
@@ -14,7 +22,7 @@ data:
       for (let attempt = 0; attempt < 30; ++attempt) {
         try {
           const admin = new Mongo(adminUri).getDB("admin");
-          assert.commandWorked(admin.runCommand({connectionStatus: 1}));
+          commandOk(admin.runCommand({connectionStatus: 1}));
           return admin;
         } catch (_) {
           sleep(2000);
@@ -26,13 +34,13 @@ data:
     const admin = connectAdmin();
     let uninitialized = false;
     try {
-      assert.commandWorked(admin.runCommand({replSetGetStatus: 1}));
+      commandOk(admin.runCommand({replSetGetStatus: 1}));
     } catch (error) {
       if (error.code !== 94 && error.codeName !== "NotYetInitialized") throw error;
       uninitialized = true;
     }
     if (uninitialized) {
-      assert.commandWorked(admin.runCommand({
+      commandOk(admin.runCommand({
         replSetInitiate: {_id: "rs0", members: [{_id: 0, host: member}]},
       }));
     }

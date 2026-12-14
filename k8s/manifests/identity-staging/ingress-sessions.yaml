@@ -7,7 +7,7 @@ metadata:
   annotations:
     konghq.com/protocols: https
     konghq.com/https-redirect-status-code: "301"
-    konghq.com/plugins: session-rate-limit
+    konghq.com/plugins: session-rate-limit,request-correlation,request-correlation-response
     konghq.com/methods: POST,DELETE
     konghq.com/strip-path: "false"
 spec:

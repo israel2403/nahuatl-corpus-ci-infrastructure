@@ -27,3 +27,8 @@ gateway:
   env:
     database: "off"
     admin_listen: "127.0.0.1:8444 ssl"
+    # Omit URI, query, client IP and headers from the proxy access log.
+    proxy_access_log: /dev/stdout request_json
+    nginx_http_log_format: >-
+      request_json escape=json
+      '{"@timestamp":"$time_iso8601","log":{"level":"INFO"},"service":{"name":"kong"},"request":{"id":"$sent_http_x_request_id"},"message":"HTTP request completed","status":$status}'

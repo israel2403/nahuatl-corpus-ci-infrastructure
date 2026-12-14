@@ -25,6 +25,8 @@ spec:
             - name: backup
               image: mongo:8.0.40-noble
               command: [/bin/sh, /scripts/backup.sh]
+              env:
+                - {name: OPENSSL_FORCE_FIPS_MODE, value: "0"}
               resources:
                 requests: {cpu: 50m, memory: 128Mi}
                 limits: {cpu: 500m, memory: 192Mi}

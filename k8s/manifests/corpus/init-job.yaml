@@ -25,6 +25,7 @@ spec:
           command: [sh, -ec, 'if ! mongosh --nodb --norc --quiet --file /scripts/init.js >/dev/null 2>&1; then printf "MongoDB replica set or user initialization failed.\n" >&2; exit 1; fi; printf "MongoDB replica set and users are ready.\n"']
           env:
             - {name: HOME, value: /tmp}
+            - {name: OPENSSL_FORCE_FIPS_MODE, value: "0"}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {cpu: 500m, memory: 192Mi}

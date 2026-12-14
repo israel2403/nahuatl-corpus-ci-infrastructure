@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: corpus-service
+  namespace: corpus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: corpus-service
+  template:
+    metadata:
+      labels:
+        app: corpus-service
+    spec:
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: corpus-service
+          image: corpus-service:REPLACE_WITH_SHA
+          imagePullPolicy: Never
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=75"}
+            - name: CORPUS_MONGODB_URI
+              valueFrom:
+                secretKeyRef: {name: mongodb-corpus-service, key: uri}
+            - name: IDENTITY_JWKS_URI
+              value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks
+            - name: CORPUS_KAFKA_BOOTSTRAP
+              value: platform-kafka-bootstrap.kafka.svc.cluster.local:9093
+            - {name: CORPUS_KAFKA_USERNAME, value: corpus-service}
+            - name: CORPUS_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: kafka-client, key: password}
+            - {name: CORPUS_KAFKA_CA_PATH, value: /var/run/kafka/ca.crt}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - {name: kafka-ca, mountPath: /var/run/kafka, readOnly: true}
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: kafka-ca
+          secret:
+            secretName: kafka-client
+            defaultMode: 0440
+            items:
+              - {key: ca.crt, path: ca.crt}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: corpus-service
+  namespace: corpus
+spec:
+  type: ClusterIP
+  selector:
+    app: corpus-service
+  ports:
+    - port: 80
+      targetPort: http

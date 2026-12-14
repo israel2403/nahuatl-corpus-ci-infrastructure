@@ -79,13 +79,14 @@ data:
             return 1
         fi
     }
+    # SeaweedFS omits KeyCount from ListObjectsV2, so count the returned keys instead.
     read_list() {
         local identity=$1 bucket=$2
         stage="$identity read and list $bucket"
         api "$identity" get-object --bucket "$bucket" --key "$prefix-seed" "$scratch/download" >/dev/null 2>&1
         [[ $(< "$scratch/body") == $(< "$scratch/download") ]]
         [[ $(api "$identity" list-objects-v2 --bucket "$bucket" --prefix "$prefix-seed" \
-            --query KeyCount --output text 2>/dev/null) == 1 ]]
+            --query 'length(Contents || `[]`)' --output text 2>/dev/null) == 1 ]]
     }
     write_allowed() {
         stage="$1 write $2"

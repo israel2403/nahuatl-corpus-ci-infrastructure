@@ -103,6 +103,10 @@ spec:
         - namespaceSelector:
             matchExpressions:
               - {key: kubernetes.io/metadata.name, operator: In, values: [identity-staging, recording-staging, review-staging]}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: goals}
+          podSelector:
+            matchLabels: {app: goals-service}
       ports:
         - {port: 9093, protocol: TCP}
 ---

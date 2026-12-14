@@ -67,8 +67,6 @@ spec:
         operations: [Read, Describe]
       - resource: {type: topic, name: recording.contributions, patternType: literal}
         operations: [Read, Describe]
-      - resource: {type: topic, name: recording.reviews, patternType: literal}
-        operations: [Read, Describe]
       - resource: {type: topic, name: review.verdicts, patternType: literal}
         operations: [Read, Describe]
       - resource: {type: group, name: goals, patternType: literal}

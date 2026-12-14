@@ -71,6 +71,28 @@ spec:
                 secretKeyRef:
                   name: recording-feed
                   key: token
+            - name: RECORDING_AUDIO_BACKEND
+              value: filesystem
+            - name: RECORDING_AUDIO_S3_ENDPOINT
+              value: http://storage-filer.storage.svc:8333
+            - name: RECORDING_AUDIO_S3_REGION
+              value: us-east-1
+            - name: RECORDING_AUDIO_S3_BUCKET
+              value: recordings
+            - name: RECORDING_AUDIO_S3_PATH_STYLE
+              value: "true"
+            - name: RECORDING_AUDIO_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-client
+                  key: accessKey
+                  optional: true
+            - name: RECORDING_AUDIO_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-client
+                  key: secretKey
+                  optional: true
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

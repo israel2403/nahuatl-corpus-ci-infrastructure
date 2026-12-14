@@ -1,0 +1,74 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: recording-audio-migration
+  namespace: recording-staging
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: {app: recording-audio-migration}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {tier: apps}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: REPLACE_WITH_IMAGE
+          imagePullPolicy: Never
+          args: [--audio-migration=to-s3]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/recording
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: recording-db
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: recording-db
+                  key: password
+            - name: RECORDING_AUDIO_S3_ENDPOINT
+              value: http://storage-filer.storage.svc:8333
+            - name: RECORDING_AUDIO_S3_REGION
+              value: us-east-1
+            - name: RECORDING_AUDIO_S3_BUCKET
+              value: recordings
+            - name: RECORDING_AUDIO_S3_PATH_STYLE
+              value: "true"
+            - name: RECORDING_AUDIO_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-client
+                  key: accessKey
+            - name: RECORDING_AUDIO_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-client
+                  key: secretKey
+          volumeMounts:
+            - {name: recordings, mountPath: /var/lib/recordings, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: recordings
+          persistentVolumeClaim:
+            claimName: recordings
+            readOnly: true
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}

@@ -349,3 +349,50 @@ preserves additional objects already on the server.
 For a rollback or removal, run `scripts/uninstall-storage.sh` on Rocky. It
 retains the namespace, quota, credentials, and backup directory. Type
 `DELETE` only if the primary PVCs and their audio can be discarded.
+
+## Audio in object storage (phase 4.0b)
+
+After the demo, use the approved recording-service image for this phase.
+The checked-in Deployment still selects `filesystem` and keeps its current
+image reference. The migration Job is applied manually.
+
+1. Quiesce recording writes and dump the database. Keep writes paused (for
+   example, scale recording-service to zero) until migration and cutover finish.
+
+   ```sh
+   umask 077
+   kubectl -n recording-staging exec postgres-0 -- sh -c \
+     'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > recording-pre-s3.dump
+   pg_restore -l recording-pre-s3.dump >/dev/null
+   ```
+
+2. On Rocky, run `scripts/provision-s3-client.sh recording-service recording-staging`.
+   Apply `k8s/manifests/recording-staging/networkpolicy.yaml`. Copy the migration
+   manifest to a temporary file and replace `REPLACE_WITH_IMAGE` with the approved
+   image for this phase, already loaded on Rocky. Apply that file and wait for
+   `job/recording-audio-migration` to complete.
+
+   ```sh
+   kubectl -n recording-staging logs job/recording-audio-migration
+   ```
+
+3. Confirm `mismatched=0`, `missing_in_bucket=0`, and `errors=0` in the counts.
+   The Job reads the PVC and database, validates the digest in each filename,
+   and fills in missing S3 objects. Fix any discrepancies before switching.
+   Delete the finished Job before applying its manifest again.
+4. Set `RECORDING_AUDIO_BACKEND=s3` and mount the old PVC read-only in the
+   Deployment. Roll out the approved image and resume writes. Record a take
+   from the phone and play it in the specialist app. Confirm the nightly
+   backup includes the bucket.
+5. Keep the old volume read-only for two weeks. Before deleting it, detach it
+   from the Deployment and remove its claim declaration from the deployment
+   manifests used for future applies. Delete the claim after confirming the
+   S3 copy and backup.
+
+For rollback, pause writes with the application down. Use the same migration
+Job with `--audio-migration=to-filesystem` and set both `readOnly` fields for
+the recordings PVC to `false` in the temporary manifest. It restores all
+database-referenced objects missing locally, verifying their SHA-256 first.
+It never overwrites a conflicting local object. After a successful run, set
+`RECORDING_AUDIO_BACKEND=filesystem`, restore the writable mount on the
+Deployment, and bring recording-service back up. Keep S3 objects in place.

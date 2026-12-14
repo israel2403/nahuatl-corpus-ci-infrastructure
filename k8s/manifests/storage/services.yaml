@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage-filer
+  namespace: storage
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: seaweedfs
+    app.kubernetes.io/component: filer
+  ports:
+    - {name: s3, port: 8333, targetPort: 8333}
+    - {name: filer-ui, port: 8888, targetPort: 8888}

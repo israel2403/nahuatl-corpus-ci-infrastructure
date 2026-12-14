@@ -1,0 +1,79 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: storage-setup
+  namespace: storage
+spec:
+  ttlSecondsAfterFinished: 900
+  activeDeadlineSeconds: 480
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: storage-setup}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: setup
+          image: amazon/aws-cli:2.39.6
+          command: [/bin/bash, /scripts/setup.sh]
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 160Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: AWS_DEFAULT_REGION, value: us-east-1}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: AWS_PAGER, value: ""}
+            - {name: AWS_MAX_ATTEMPTS, value: "1"}
+            - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+            - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
+            - {name: S3_ENDPOINT, value: "http://storage-filer.storage.svc:8333"}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: identities, mountPath: /keys, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: scripts
+          configMap: {name: storage-scripts}
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: identities
+          projected:
+            sources:
+              - secret:
+                  name: s3-admin
+                  items:
+                    - {key: accessKey, path: admin/accessKey}
+                    - {key: secretKey, path: admin/secretKey}
+              - secret:
+                  name: s3-recording-service
+                  items:
+                    - {key: accessKey, path: recording-service/accessKey}
+                    - {key: secretKey, path: recording-service/secretKey}
+              - secret:
+                  name: s3-audio-cleaning
+                  items:
+                    - {key: accessKey, path: audio-cleaning/accessKey}
+                    - {key: secretKey, path: audio-cleaning/secretKey}
+              - secret:
+                  name: s3-corpus-export
+                  items:
+                    - {key: accessKey, path: corpus-export/accessKey}
+                    - {key: secretKey, path: corpus-export/secretKey}
+              - secret:
+                  name: s3-backup
+                  items:
+                    - {key: accessKey, path: backup/accessKey}
+                    - {key: secretKey, path: backup/secretKey}

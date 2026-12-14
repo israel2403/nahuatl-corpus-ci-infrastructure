@@ -85,13 +85,9 @@ spec:
   authorization:
     type: simple
     acls:
-      - resource: {type: topic, name: notifications.retry, patternType: literal}
-        operations: [Read, Write, Describe]
-      - resource: {type: topic, name: notifications.dlt, patternType: literal}
-        operations: [Write, Describe]
       - resource: {type: topic, name: notifications.requested, patternType: literal}
         operations: [Read, Describe]
-      - resource: {type: group, name: notifications, patternType: literal}
+      - resource: {type: group, name: notifier, patternType: literal}
         operations: [Read]
 ---
 apiVersion: kafka.strimzi.io/v1

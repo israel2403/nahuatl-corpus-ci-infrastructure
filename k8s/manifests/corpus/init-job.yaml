@@ -28,7 +28,8 @@ spec:
             - {name: OPENSSL_FORCE_FIPS_MODE, value: "0"}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: 500m, memory: 192Mi}
+            # mongosh (Node.js) is OOM-killed at 192Mi.
+            limits: {cpu: 500m, memory: 384Mi}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}

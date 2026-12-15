@@ -465,3 +465,92 @@ ssh rocky2 'curl -s 127.0.0.1:4566/_aws/ses'               # emails "sent" throu
 ```
 
 Data persists in `/var/lib/localstack` (`PERSISTENCE=1`). Logs: `journalctl -u localstack` on rocky2.
+
+## Metrics (phase 7)
+
+`scripts/install-metrics.sh` installs kube-prometheus-stack **96.2.2** into
+`monitoring` and adds a datasource and three dashboards to the existing Grafana.
+It expects phase 1a Grafana, the corpus MongoDB, and the existing Rocky/rocky2
+network layout. `scripts/install-metrics.sh --render` renders both releases
+with the caller's Helm for local inspection. The install waits for Prometheus,
+Alertmanager, Grafana, and both standalone exporters. Grafana's upgrade affects
+the observability namespace.
+
+Prometheus has an 896 MiB memory limit and a 5 GiB local-path claim. Retention
+is capped at 15 days or 4 GiB. The monitoring quota is 1.5 GiB of memory limits.
+Alertmanager keeps notifications in its UI with an empty receiver.
+MongoDB's exporter has a separate 96 MiB limit in `corpus`. The provisioning
+script generates the monitor credentials on Rocky. A one-off job creates
+the `clusterMonitor` user on an existing replica set. The regular MongoDB
+initialization script also creates it when that job next runs.
+
+Node-exporter runs once per node, tolerates the rocky2 taint, shares the host
+PID namespace, and reads host `/proc`, `/sys`, and the root filesystem through
+read-only mounts. It uses host-to-container mount propagation for filesystem
+metrics and runs without a privileged container or host networking. The other
+monitoring workloads are scheduled on rocky2.
+
+### Targets
+
+| Target | How it is scraped |
+| --- | --- |
+| Kubernetes API, kubelet and cAdvisor | Chart monitors use ClusterIP API discovery and authenticated kubelet HTTPS on 10250. The chart skips kubelet certificate verification for the node endpoints. |
+| Nodes and workload state | Node-exporter and kube-state-metrics monitors from the chart. |
+| MongoDB | Percona MongoDB exporter on 9216 with the read-only cluster monitoring account. |
+| SeaweedFS | PodMonitor reads the existing named `metrics` ports on master, volume, and filer. The chart's monitoring switch creates monitor objects, while the component metrics ports are set separately. Check the rendered 4.57.0 port names and ports if none appear in Targets. |
+| LocalStack | Blackbox HTTP probe of `localstack.lambdas.svc:4566/_localstack/health`. It measures endpoint availability. |
+
+This K3s layout uses SQLite and embeds the scheduler and controller-manager.
+Dedicated etcd, scheduler, controller-manager, and kube-proxy targets are
+disabled. OpenSearch is omitted because it needs a separate metrics plugin
+or exporter. PVC alerts depend on the kubelet exposing volume statistics for
+the provisioner. Node filesystem metrics still cover the local storage mount.
+
+### Alerts and UI
+
+- Kong 5xx responses above 5% for 10 minutes.
+- Rising Kafka lag for 5 minutes in `review`, `corpus`, `goals`, or `notifier`.
+- Node filesystem or PVC usage above 80% for 5 minutes.
+- PostgreSQL, MongoDB, or S3 backup CronJob without a success in 26 hours.
+- More than three container restarts per pod in 30 minutes.
+- LocalStack probe failure for 5 minutes.
+
+Run `scripts/observability-tunnel.sh` and open Prometheus at
+`http://localhost:9090`, Alertmanager at `http://localhost:9093`, and Grafana
+at `http://localhost:3000`. In Prometheus, use **Status → Targets** and **Alerts**
+to check collection and rule evaluation. The dashboards live under **Platform
+metrics** in Grafana and use its cluster-local Prometheus datasource.
+
+### After the demo
+
+Apply these files individually after the demo. The base metrics installer
+leaves them for that maintenance window.
+
+- **Kafka**. Apply `k8s/manifests/monitoring/after-demo/kafka-metrics.yaml`, then
+  merge `kafka-rolling-patch.yaml` into the existing Kafka CR with
+  `kubectl -n kafka patch kafka platform --type=merge --patch-file k8s/manifests/monitoring/after-demo/kafka-rolling-patch.yaml`.
+  Strimzi 1.3 starts a Kafka Exporter Deployment for lag and enables the JVM
+  exporter on 9404. The JMX configuration change rolls the single broker and
+  interrupts Kafka during the rollout.
+- **Kong**. Upgrade the existing Kong release using its current chart and
+  `k8s/helm/kong-values.yaml` plus `k8s/helm/kong-metrics-after-demo-values.yaml`.
+  Opening the internal status listener can roll the gateway. Apply
+  `k8s/manifests/monitoring/after-demo/kong-metrics.yaml` for the global plugin,
+  private scrape Service, and port 8100 policy. These metrics activate the
+  5xx alert.
+- **Spring Boot**. Apply `k8s/manifests/monitoring/after-demo/spring-boot-metrics.yaml`
+  once the services include `io.micrometer:micrometer-registry-prometheus`,
+  expose `prometheus` in `management.endpoints.web.exposure.include`, and allow
+  the scraper to reach `/actuator/prometheus` in their security configuration.
+  The dedicated Services have no public route, and the policies scope the
+  added ingress to Prometheus. Enabling the endpoints requires a separate
+  application release.
+
+`scripts/uninstall-metrics.sh` removes the base stack and Grafana overlay and
+preserves the namespace, Prometheus claim, and MongoDB monitor credentials.
+The deferred platform changes have their own rollback window.
+
+References: [kube-prometheus-stack 96.2.2](https://github.com/prometheus-community/helm-charts/releases/tag/kube-prometheus-stack-96.2.2),
+[Strimzi 1.3 metrics example](https://github.com/strimzi/strimzi-kafka-operator/blob/1.3.0/examples/metrics/kafka-metrics.yaml),
+[Kong metrics](https://developer.konghq.com/plugins/prometheus/), and
+[Percona MongoDB exporter](https://github.com/percona/mongodb_exporter).

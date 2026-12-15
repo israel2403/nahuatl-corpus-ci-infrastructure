@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: blackbox-config, namespace: monitoring}
+data:
+  blackbox.yml: |
+    modules:
+      localstack_http:
+        prober: http
+        timeout: 5s
+        http:
+          follow_redirects: false
+          preferred_ip_protocol: ip4
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: blackbox, namespace: monitoring}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: blackbox}
+  template:
+    metadata:
+      labels: {app: blackbox}
+    spec:
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: exporter
+          image: quay.io/prometheus/blackbox-exporter:v0.27.0
+          args: [--config.file=/config/blackbox.yml]
+          ports:
+            - {name: http, containerPort: 9115}
+          readinessProbe:
+            tcpSocket: {port: http}
+          resources:
+            requests: {cpu: 15m, memory: 16Mi}
+            limits: {memory: 48Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: blackbox-config}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: blackbox, namespace: monitoring}
+spec:
+  selector: {app: blackbox}
+  ports:
+    - {name: http, port: 9115, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: blackbox-to-localstack, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app: blackbox}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 192.168.1.20/32}
+      ports:
+        - {port: 4566, protocol: TCP}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata: {name: localstack-health, namespace: monitoring, labels: {release: metrics}}
+spec:
+  jobName: localstack-health
+  interval: 60s
+  module: localstack_http
+  prober:
+    url: blackbox.monitoring.svc.cluster.local:9115
+  targets:
+    staticConfig:
+      static:
+        - http://localstack.lambdas.svc:4566/_localstack/health

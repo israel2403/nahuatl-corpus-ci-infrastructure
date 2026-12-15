@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: platform-kafka-jmx, namespace: kafka}
+data:
+  kafka.yml: |
+    lowercaseOutputName: true
+    rules:
+      - pattern: kafka.server<type=ReplicaManager, name=(UnderReplicatedPartitions|OfflineReplicaCount|PartitionCount)><>Value
+        name: kafka_server_replica_manager
+        type: GAUGE
+        labels: {metric: "$1"}
+      - pattern: kafka.server<type=BrokerTopicMetrics, name=(BytesInPerSec|BytesOutPerSec|MessagesInPerSec)><>Count
+        name: kafka_server_broker_topic_events_total
+        type: COUNTER
+        labels: {metric: "$1"}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: platform-kafka, namespace: monitoring, labels: {release: metrics}}
+spec:
+  namespaceSelector: {matchNames: [kafka]}
+  selector:
+    matchExpressions:
+      - {key: strimzi.io/name, operator: In, values: [platform-kafka, platform-kafka-exporter]}
+  podMetricsEndpoints:
+    - {port: tcp-prometheus, interval: 60s}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kafka-metrics-from-prometheus, namespace: kafka}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: strimzi.io/name, operator: In, values: [platform-kafka, platform-kafka-exporter]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 9404, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-kafka-metrics, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kafka}
+          podSelector:
+            matchExpressions:
+              - {key: strimzi.io/name, operator: In, values: [platform-kafka, platform-kafka-exporter]}
+      ports:
+        - {port: 9404, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: broker-from-metrics-exporter, namespace: kafka}
+spec:
+  podSelector:
+    matchLabels: {strimzi.io/name: platform-kafka}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {strimzi.io/name: platform-kafka-exporter}
+      ports:
+        - {port: 9091, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: metrics-exporter-to-broker, namespace: kafka}
+spec:
+  podSelector:
+    matchLabels: {strimzi.io/name: platform-kafka-exporter}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {strimzi.io/name: platform-kafka}
+      ports:
+        - {port: 9091, protocol: TCP}

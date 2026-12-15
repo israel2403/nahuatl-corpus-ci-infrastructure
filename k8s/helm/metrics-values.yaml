@@ -21,6 +21,8 @@ prometheusOperator:
   tolerations: &platformTolerations
     - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
   admissionWebhooks: {enabled: false}
+  # No webhooks, so the operator serves no TLS endpoint that needs a certificate.
+  tls: {enabled: false}
   networkPolicy: {enabled: false}
   resources:
     requests: {cpu: 50m, memory: 64Mi}

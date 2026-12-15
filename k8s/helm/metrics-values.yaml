@@ -61,6 +61,8 @@ alertmanager:
       group_by: [alertname, namespace]
     receivers:
       - name: ui
+      # The chart's default child routes (e.g. Watchdog) send to "null"; it must exist.
+      - name: "null"
   alertmanagerSpec:
     replicas: 1
     nodeSelector: {tier: platform}

@@ -67,24 +67,28 @@ data:
       }
     }
     if (fs.existsSync("/keys/monitor/password")) {
-      require("/scripts/monitor-user.js")(admin);
+      load("/scripts/monitor-user.js");
+      ensureMonitorUser(admin);
     }
   monitor-user.js: |
-    const fs = require("node:fs");
-    module.exports = function ensureMonitorUser(admin) {
+    // Loaded with mongosh load(), not require(): only shell code gets mongosh's automatic awaiting.
+    // In a Node module the calls return promises and the script ends before they finish.
+    function ensureMonitorUser(admin) {
+      const fs = require("node:fs");
       const username = fs.readFileSync("/keys/monitor/username", "utf8");
       const password = fs.readFileSync("/keys/monitor/password", "utf8");
       if (admin.getUser(username) === null) {
         admin.createUser({user: username, pwd: password, roles: [{role: "clusterMonitor", db: "admin"}]});
       }
-    };
+    }
   monitor-init.js: |
     const fs = require("node:fs");
     const key = (field) => fs.readFileSync("/keys/admin/" + field, "utf8");
     const uri = "mongodb://" + encodeURIComponent(key("username")) + ":" +
       encodeURIComponent(key("password")) + "@mongodb-0.mongodb.corpus.svc.cluster.local:27017" +
       "/admin?directConnection=true&serverSelectionTimeoutMS=15000";
-    require("/scripts/monitor-user.js")(new Mongo(uri).getDB("admin"));
+    load("/scripts/monitor-user.js");
+    ensureMonitorUser(new Mongo(uri).getDB("admin"));
   backup.sh: |
     #!/bin/sh
     set -eu

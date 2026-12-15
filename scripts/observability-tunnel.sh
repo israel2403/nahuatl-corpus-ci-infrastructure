@@ -5,7 +5,7 @@ set -euo pipefail
 exec ssh -tt -o ExitOnForwardFailure=yes \
     -L 127.0.0.1:5601:127.0.0.1:5601 -L 127.0.0.1:3000:127.0.0.1:3000 \
     -L 127.0.0.1:8080:127.0.0.1:8080 -L 127.0.0.1:8888:127.0.0.1:8888 \
-    -L 127.0.0.1:9090:127.0.0.1:9090 -L 127.0.0.1:9093:127.0.0.1:9093 \
+    -L 127.0.0.1:9090:127.0.0.1:19090 -L 127.0.0.1:9093:127.0.0.1:19093 \
     -L 127.0.0.1:27017:127.0.0.1:27017 rocky '
 set -eu
 sudo -n /usr/local/bin/k3s kubectl -n observability port-forward svc/opensearch-dashboards 5601:5601 &
@@ -29,9 +29,10 @@ if [ -n "$(sudo -n /usr/local/bin/k3s kubectl -n corpus get svc mongodb-client -
     set -- "$@" "$!"
 fi
 for service in prometheus alertmanager; do
+    # Rocky-side ports are 1xxxx: Cockpit already listens on 9090 there.
     case "$service" in prometheus) port=9090 ;; alertmanager) port=9093 ;; esac
     if [ -n "$(sudo -n /usr/local/bin/k3s kubectl -n monitoring get svc "metrics-$service" --ignore-not-found -o name 2>/dev/null)" ]; then
-        sudo -n /usr/local/bin/k3s kubectl -n monitoring port-forward "svc/metrics-$service" "$port:$port" &
+        sudo -n /usr/local/bin/k3s kubectl -n monitoring port-forward "svc/metrics-$service" "1$port:$port" &
         set -- "$@" "$!"
     fi
 done

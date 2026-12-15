@@ -1,0 +1,51 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: platform-alerts, namespace: monitoring, labels: {release: metrics}}
+spec:
+  groups:
+    - name: platform
+      rules:
+        - alert: KongHigh5xxRate
+          expr: |
+            sum(rate(kong_http_requests_total{code=~"5.."}[5m]))
+            / clamp_min(sum(rate(kong_http_requests_total[5m])), 1e-9) > 0.05
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: "Kong 5xx responses exceed 5%"}
+        - record: platform:kafka_consumer_group_lag:sum
+          expr: sum by (consumergroup) (clamp_min(kafka_consumergroup_lag{consumergroup=~"review|corpus|goals|notifier"}, 0))
+        - alert: KafkaConsumerLagGrowing
+          expr: deriv(platform:kafka_consumer_group_lag:sum[5m]) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations: {summary: "Kafka consumer lag is growing for {{ $labels.consumergroup }}"}
+        - alert: NodeDiskAbove80Percent
+          expr: |
+            (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs|ramfs"}
+              / node_filesystem_size_bytes) > 0.8
+            and node_filesystem_readonly == 0
+          for: 5m
+          labels: {severity: warning}
+          annotations: {summary: "Node filesystem above 80% on {{ $labels.instance }}"}
+        - alert: PvcAbove80Percent
+          expr: kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.8
+          for: 5m
+          labels: {severity: warning}
+          annotations: {summary: "PVC above 80% in {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}"}
+        - alert: BackupMissingSuccess
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{cronjob=~"postgres-backup|mongodb-backup|s3-backup"} > 26 * 3600)
+            or
+            ((time() - kube_cronjob_created{cronjob=~"postgres-backup|mongodb-backup|s3-backup"} > 26 * 3600)
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time > 0)
+          labels: {severity: warning}
+          annotations: {summary: "No successful backup in 26h for {{ $labels.namespace }}/{{ $labels.cronjob }}"}
+        - alert: PodRestartingFrequently
+          expr: sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[30m])) > 3
+          labels: {severity: warning}
+          annotations: {summary: "Pod restarted more than three times in 30m"}
+        - alert: LocalStackDown
+          expr: (probe_success{job="localstack-health"} == 0) or (up{job="localstack-health"} == 0)
+          for: 5m
+          labels: {severity: warning}
+          annotations: {summary: "LocalStack health probe failed"}

@@ -5,6 +5,7 @@ kubectl() { sudo -n /usr/local/bin/k3s kubectl -n corpus "$@"; }
 manifests=k8s/manifests/corpus
 
 scripts/provision-corpus-secrets.sh
+scripts/provision-corpus-metrics-secret.sh
 kubectl apply -f "$manifests/networkpolicy.yaml" -f "$manifests/scripts.yaml"
 kubectl apply -f "$manifests/mongodb.yaml"
 kubectl rollout status statefulset/mongodb --timeout=7m

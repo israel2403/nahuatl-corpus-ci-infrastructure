@@ -82,8 +82,8 @@ data:
     const fs = require("node:fs");
     const key = (field) => fs.readFileSync("/keys/admin/" + field, "utf8");
     const uri = "mongodb://" + encodeURIComponent(key("username")) + ":" +
-      encodeURIComponent(key("password")) + "@mongodb-client.corpus.svc.cluster.local:27017" +
-      "/admin?replicaSet=rs0&serverSelectionTimeoutMS=3000";
+      encodeURIComponent(key("password")) + "@mongodb-0.mongodb.corpus.svc.cluster.local:27017" +
+      "/admin?directConnection=true&serverSelectionTimeoutMS=15000";
     require("/scripts/monitor-user.js")(new Mongo(uri).getDB("admin"));
   backup.sh: |
     #!/bin/sh

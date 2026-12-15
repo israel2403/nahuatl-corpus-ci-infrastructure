@@ -418,3 +418,50 @@ mongorestore --uri 'mongodb://127.0.0.1:27017/?directConnection=true' --username
 Run `scripts/uninstall-corpus-db.sh` on Rocky to stop and remove the
 workloads. It preserves the namespace, quota, Secrets, and backup directory.
 It removes the primary PVC only when you type `DELETE`.
+
+## LocalStack (phase 6)
+
+AWS emulator for the Python Lambdas (`send-push`, `export-corpus`, `admin-summary`). Free **Hobby** licence
+(non-commercial): Lambda, SQS, EventBridge + Scheduler, SES, CloudWatch Logs, IAM and S3 are all included.
+
+### Where it runs and why
+
+LocalStack's Kubernetes Lambda executor is an Enterprise feature, so LocalStack runs **outside K3s**, as a
+Podman container on **rocky2**, managed by systemd (quadlets in `host/rocky2/etc/containers/systemd/`). It
+starts each Lambda as another Podman container through `/run/podman/podman.sock`.
+
+- LocalStack publishes only on `127.0.0.1:4566`: Podman's published ports bypass firewalld.
+- `localstack-proxy` (socat, host network) listens on `192.168.1.20:4566`, so firewalld applies: rocky-1
+  (rich rule) and pods (trusted `10.42.0.0/16`) only. Your laptop cannot reach it.
+- In the cluster it is `http://localstack.lambdas.svc.cluster.local:4566` (Service without selector +
+  EndpointSlice, `k8s/manifests/lambdas/localstack-service.yaml`).
+- Lambda containers sit on the Podman bridge `10.88.0.0/16`, which is in rocky2's trusted firewalld zone, and
+  resolve cluster names through CoreDNS (`LAMBDA_DOCKER_DNS=10.43.0.10`). Namespaces with default-deny admit
+  them explicitly, e.g. `filer-s3-from-lambdas` (S3 on 8333) in `k8s/manifests/lambdas/storage-networkpolicy.yaml`.
+- `flannel-udp-checksum.service` turns off TX checksum offload on `flannel.1` on rocky2: without it, NAT-ed
+  UDP across VXLAN (the Lambdas' DNS queries) never gets its replies. TCP was unaffected.
+- Lambdas cannot use the host network (LocalStack refuses to start their execution environment).
+
+### Install or update
+
+1. The auth token, once: create the account (Hobby plan), then in the secrets pane:
+   `ssh -t rocky '~/.local/bin/nsecret add LOCALSTACK_AUTH_TOKEN && ~/.local/bin/nsecret inject
+   LOCALSTACK_AUTH_TOKEN --k8s-secret lambdas/localstack-auth --key LOCALSTACK_AUTH_TOKEN'`
+   (the `lambdas` namespace must exist: `kubectl apply -f k8s/manifests/lambdas/namespace.yaml`).
+2. Images: rocky2's internet is slow and Docker Hub pulls stall. On the laptop:
+   `docker pull IMAGE && docker save IMAGE | ssh rocky2 'sudo podman load'` for
+   `docker.io/localstack/localstack:latest`, `docker.io/alpine/socat:1.8.0.3`, `public.ecr.aws/lambda/python:3.13`.
+3. `scripts/install-localstack.sh` from the laptop checkout. It copies the token from the Secret into
+   `/etc/localstack/auth.env` (root, 600) without printing it, installs the units and firewall rules, restarts
+   LocalStack and applies the namespace, Service and NetworkPolicy.
+
+### Check it
+
+```sh
+ssh rocky2 'systemctl is-active localstack localstack-proxy flannel-udp-checksum'
+ssh rocky2 'curl -s 127.0.0.1:4566/_localstack/info'      # edition, is_license_activated
+ssh rocky2 'sudo podman exec localstack awslocal lambda list-functions'
+ssh rocky2 'curl -s 127.0.0.1:4566/_aws/ses'               # emails "sent" through SES
+```
+
+Data persists in `/var/lib/localstack` (`PERSISTENCE=1`). Logs: `journalctl -u localstack` on rocky2.

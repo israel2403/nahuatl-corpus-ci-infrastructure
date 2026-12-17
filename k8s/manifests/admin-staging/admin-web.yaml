@@ -22,7 +22,7 @@ spec:
       containers:
         - name: admin-web
           # Promoted by Jenkins (staging/admin-web-promote) by digest.
-          image: israelhf24/admin-web@sha256:IMAGE_DIGEST_WEB
+          image: israelhf24/admin-web@sha256:8ea5d951168d670b3dba708029672cef4a9bd42771ef308fb48a7a8d5fdb9ef1
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true

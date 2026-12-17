@@ -28,7 +28,7 @@ spec:
       containers:
         - name: identity-service
           # Bootstrap image tag: sha-139daa65bb1bb981f4579c439a6ef5b1fbf03a42-build-30
-          image: docker.io/israelhf24/identity-service@sha256:b5619f201b0f90da7234c8600e786f4bf50e93047132ec24ff6ee926d6889fe3
+          image: docker.io/israelhf24/identity-service@sha256:ac6425c918dd3757c7c13522b3eeff84ebec59cbfb4835408dc3bd5446acf7f9
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
@@ -63,7 +63,7 @@ spec:
             - name: IDENTITY_JWT_PRIVATE_KEY_LOCATION
               value: file:/etc/identity/jwt/private.pem
             - name: IDENTITY_KAFKA_ENABLED
-              value: "false"
+              value: "true"
             - name: IDENTITY_KAFKA_BOOTSTRAP
               value: platform-kafka-bootstrap.kafka.svc:9093
             - name: IDENTITY_KAFKA_USERNAME

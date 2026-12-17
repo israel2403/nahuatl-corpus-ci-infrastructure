@@ -19,6 +19,8 @@ spec:
         runAsGroup: 10001
         fsGroup: 10001
         seccompProfile: {type: RuntimeDefault}
+        # Same SELinux level as the old recordings volume, which a read-only mount cannot relabel.
+        seLinuxOptions: {level: "s0:c440,c821"}
       containers:
         - name: migrate
           image: REPLACE_WITH_IMAGE

@@ -36,12 +36,16 @@ spec:
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+        # The old recordings volume keeps the SELinux categories it was last labelled with; a read-only
+        # mount cannot relabel it, so pods that read it use the same level.
+        seLinuxOptions:
+          level: "s0:c440,c821"
       containers:
         - name: recording-service
           # Until recording-service has a pipeline, the image is built from main and imported into K3s:
           #   ./gradlew bootJar && docker build -t recording-service:<short-sha> .
           #   docker save recording-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/recording-service:6caacc3
+          image: docker.io/library/recording-service:2ac46af
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true
@@ -87,7 +91,7 @@ spec:
               value: /etc/kafka-client/ca.crt
 
             - name: RECORDING_AUDIO_BACKEND
-              value: filesystem
+              value: s3
             - name: RECORDING_AUDIO_S3_ENDPOINT
               value: http://storage-filer.storage.svc:8333
             - name: RECORDING_AUDIO_S3_REGION
@@ -136,6 +140,7 @@ spec:
               mountPath: /tmp
             - name: recordings
               mountPath: /var/lib/recordings
+              readOnly: true
       volumes:
         - name: kafka-client
           secret:
@@ -150,6 +155,7 @@ spec:
         - name: recordings
           persistentVolumeClaim:
             claimName: recordings
+            readOnly: true
 ---
 apiVersion: v1
 kind: Service

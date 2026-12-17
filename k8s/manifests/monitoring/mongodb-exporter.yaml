@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mongodb-exporter, namespace: corpus}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-exporter}
+  template:
+    metadata:
+      labels: {app: mongodb-exporter}
+    spec:
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: exporter
+          image: ghcr.io/percona/mongodb_exporter:0.53
+          args:
+            - --mongodb.uri=mongodb://mongodb-client.corpus.svc.cluster.local:27017/admin?replicaSet=rs0
+          env:
+            - name: MONGODB_USER
+              valueFrom:
+                secretKeyRef: {name: mongodb-monitor, key: username}
+            - name: MONGODB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: mongodb-monitor, key: password}
+          ports:
+            - {name: metrics, containerPort: 9216}
+          readinessProbe:
+            tcpSocket: {port: metrics}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {memory: 96Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: mongodb, namespace: monitoring, labels: {release: metrics}}
+spec:
+  namespaceSelector: {matchNames: [corpus]}
+  selector:
+    matchLabels: {app: mongodb-exporter}
+  podMetricsEndpoints:
+    - {port: metrics, interval: 60s}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mongodb-metrics-access, namespace: corpus}
+spec:
+  podSelector:
+    matchLabels: {app: mongodb-exporter}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 9216, protocol: TCP}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: mongodb}
+      ports:
+        - {port: 27017, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mongodb-from-exporter, namespace: corpus}
+spec:
+  podSelector:
+    matchLabels: {app: mongodb}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: mongodb-exporter}
+      ports:
+        - {port: 27017, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-mongodb-exporter, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: corpus}
+          podSelector:
+            matchLabels: {app: mongodb-exporter}
+      ports:
+        - {port: 9216, protocol: TCP}

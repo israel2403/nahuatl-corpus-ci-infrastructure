@@ -106,6 +106,67 @@ spec:
         - protocol: TCP
           port: 8080
 ---
+# Preserve the existing database and DNS paths when enabling egress isolation.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: identity-service-egress
+  namespace: identity-staging
+spec:
+  podSelector:
+    matchLabels:
+      app: identity-service
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kafka
+          podSelector:
+            matchLabels:
+              strimzi.io/name: platform-kafka
+      ports:
+        - {protocol: TCP, port: 9093}
+---
+# corpus-service reads the public signing keys (GET /oauth2/jwks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: identity-service-from-corpus
+  namespace: identity-staging
+spec:
+  podSelector:
+    matchLabels:
+      app: identity-service
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: corpus
+          podSelector:
+            matchLabels:
+              app: corpus-service
+      ports:
+        - protocol: TCP
+          port: 8080
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

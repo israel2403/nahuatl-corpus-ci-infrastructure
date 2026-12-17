@@ -1,43 +1,41 @@
 #!/usr/bin/env bash
 set +x
 set -euo pipefail
+umask 077
 
-if [[ $# != 1 ]]; then
-    printf 'Usage: %s recording-service|review-service|corpus-service|goals-service\n' "$0" >&2
-    exit 2
-fi
-case "$1" in
+case "${1:-}" in
+    identity-service) namespace=identity-staging ;;
     recording-service) namespace=recording-staging ;;
     review-service) namespace=review-staging ;;
     corpus-service) namespace=corpus ;;
     goals-service) namespace=goals ;;
-    *) printf 'Unknown Kafka client service.\n' >&2; exit 2 ;;
+    notification-service) namespace=notifications ;;
+    *) printf 'Usage: %s identity-service|recording-service|review-service|corpus-service|goals-service|notification-service\n' "$0" >&2; exit 2 ;;
 esac
+if [[ $# != 1 ]]; then
+    printf 'Expected exactly one service name.\n' >&2
+    exit 2
+fi
 
 kubectl() { sudo -n /usr/local/bin/k3s kubectl "$@"; }
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
 
-# Copy the encoded values over stdin. Server-side apply avoids a second copy
-# of the credentials in the last-applied annotation.
 if ! {
-    kubectl -n kafka get secret "$1" platform-cluster-ca-cert -o json |
-        python3 -c '
-import json
-import sys
+    kubectl -n kafka get secret "$1" -o jsonpath='{.data.password}' |
+        base64 -d > "$scratch/password"
+} || ! {
+    kubectl -n kafka get secret platform-cluster-ca-cert -o jsonpath='{.data.ca\.crt}' |
+        base64 -d > "$scratch/ca.crt"
+} || [[ ! -s "$scratch/password" || ! -s "$scratch/ca.crt" ]]; then
+    printf 'Could not read both Kafka client credentials.\n' >&2
+    exit 1
+fi
 
-namespace, user = sys.argv[1:]
-data = {secret["metadata"]["name"]: secret["data"] for secret in json.load(sys.stdin)["items"]}
-password = data[user]["password"]
-ca = data["platform-cluster-ca-cert"]["ca.crt"]
-if not password or not ca:
-    sys.exit(1)
-json.dump({
-    "apiVersion": "v1",
-    "kind": "Secret",
-    "metadata": {"name": "kafka-client", "namespace": namespace},
-    "type": "Opaque",
-    "data": {"password": password, "ca.crt": ca},
-}, sys.stdout)
-' "$namespace" "$1" |
+# Server-side apply avoids copying credential data into the last-applied annotation.
+if ! {
+    kubectl -n "$namespace" create secret generic kafka-client \
+        --from-file="$scratch/password" --from-file="$scratch/ca.crt" --dry-run=client -o json |
         kubectl -n "$namespace" apply --server-side -f -
 } >/dev/null 2>&1; then
     printf 'Could not provision kafka-client in %s.\n' "$namespace" >&2

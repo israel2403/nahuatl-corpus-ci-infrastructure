@@ -1,0 +1,18 @@
+# The Lambdas run in LocalStack on rocky2 (Podman, 10.88.0.0/16), outside the pod network.
+# They reach the S3 gateway through its Service; this admits them on 8333 only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: filer-s3-from-lambdas
+  namespace: storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: seaweedfs
+      app.kubernetes.io/component: filer
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.88.0.0/16}
+      ports:
+        - {port: 8333, protocol: TCP}

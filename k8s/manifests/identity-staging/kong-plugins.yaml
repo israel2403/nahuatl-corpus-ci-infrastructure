@@ -16,6 +16,37 @@ metadata:
   namespace: identity-staging
 plugin: rate-limiting
 config:
-  minute: 30
+  minute: 60  # several phones on one Wi-Fi share a public IP
   policy: local
   limit_by: ip
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-correlation
+  namespace: identity-staging
+plugin: correlation-id
+config:
+  header_name: X-Request-Id
+  generator: uuid
+  echo_downstream: true
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-correlation-response
+  namespace: identity-staging
+plugin: post-function
+config:
+  header_filter:
+    # The correlation-id plugin echoes the original request header. Let the
+    # service's validated replacement take precedence when it has responded.
+    - |
+      local id = ngx.var.upstream_http_x_request_id
+      if not id then
+        id = kong.response.get_header("X-Request-Id")
+        if not id or #id < 8 or #id > 64 or not id:match("^[A-Za-z0-9%-]+$") then
+          id = ngx.var.kong_request_id
+        end
+      end
+      kong.response.set_header("X-Request-Id", id)

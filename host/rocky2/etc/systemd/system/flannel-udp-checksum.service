@@ -1,0 +1,12 @@
+[Unit]
+Description=Disable flannel.1 TX checksum offload (NAT-ed UDP over VXLAN loses replies, e.g. Lambda DNS)
+After=k3s-agent.service
+Requires=k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "for i in $(seq 1 60); do ip link show flannel.1 >/dev/null 2>&1 && exec /usr/sbin/ethtool -K flannel.1 tx-checksum-ip-generic off; sleep 2; done; exit 1"
+
+[Install]
+WantedBy=multi-user.target

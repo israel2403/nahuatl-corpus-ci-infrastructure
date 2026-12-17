@@ -55,6 +55,12 @@ jenkins:
             permissions: ["Job/Read"]
             entries:
               - user: staging-artifact-reader
+          # Admin web repos: promotion reads the main branch build of each multibranch job.
+          - name: admin-ci-artifact-reader
+            pattern: "^admin-(api|web)-ci(/main)?$"
+            permissions: ["Job/Read"]
+            entries:
+              - user: staging-artifact-reader
           - name: staging-folder-reader
             pattern: "^staging$"
             permissions: ["Job/Read"]
@@ -132,6 +138,64 @@ jobs:
             }
             scriptPath('Jenkinsfile.staging')
             lightweight(true)
+          }
+        }
+      }
+  - script: |
+      // JCasC substitutes dollar-brace variables itself; a caret before them keeps them for Job DSL.
+      // Admin web repos: Jenkins polls GitHub every 2 minutes (no webhook reaches it) and
+      // builds every branch; main publishes to Docker Hub and starts the staging promotion.
+      ['admin-api', 'admin-web'].each { app ->
+        multibranchPipelineJob("^${app}-ci") {
+          description("Managed by JCasC and Job DSL. Builds every branch of ^${app}.")
+          branchSources {
+            branchSource {
+              source {
+                git {
+                  id("^${app}")
+                  remote("https://github.com/israel2403/^${app}.git")
+                  traits {
+                    gitBranchDiscovery()
+                  }
+                }
+              }
+            }
+          }
+          triggers {
+            periodicFolderTrigger {
+              interval('2m')
+            }
+          }
+          orphanedItemStrategy {
+            discardOldItems {
+              numToKeep(10)
+            }
+          }
+          factory {
+            workflowBranchProjectFactory {
+              scriptPath('Jenkinsfile')
+            }
+          }
+        }
+        pipelineJob("staging/^${app}-promote") {
+          description("Promotes a verified ^${app} image digest to K3s admin-staging.")
+          parameters {
+            stringParam('CI_BUILD', '', "Successful ^${app}-ci/main build number")
+            stringParam('GIT_COMMIT', '', 'Full SHA of main')
+          }
+          definition {
+            cpsScm {
+              scm {
+                git {
+                  remote {
+                    url("https://github.com/israel2403/^${app}.git")
+                  }
+                  branch('*/main')
+                }
+              }
+              scriptPath('Jenkinsfile.staging')
+              lightweight(true)
+            }
           }
         }
       }

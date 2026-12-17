@@ -1,0 +1,29 @@
+# Lets the existing Jenkins staging identity (identity-staging/jenkins-staging) change
+# only the images of these two Deployments.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-staging
+  namespace: admin-staging
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [admin-api, admin-web]
+    verbs: [get, patch, watch, list]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-staging
+  namespace: admin-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: jenkins-staging
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-staging
+    namespace: identity-staging

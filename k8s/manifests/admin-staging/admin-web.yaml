@@ -1,0 +1,60 @@
+# Admin web front end: nginx serves the React build and forwards /api/ to admin-api.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin-web
+  namespace: admin-staging
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: admin-web}
+  template:
+    metadata:
+      labels: {app: admin-web}
+    spec:
+      nodeSelector: {tier: apps}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: admin-web
+          # Promoted by Jenkins (staging/admin-web-promote) by digest.
+          image: israelhf24/admin-web@sha256:IMAGE_DIGEST_WEB
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            # Fully qualified: nginx's runtime resolver does not use search domains.
+            - {name: API_UPSTREAM, value: "http://admin-api.admin-staging.svc.cluster.local:3000"}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            # The entrypoint renders the config template here; nginx keeps its pid and cache in /tmp.
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: conf, emptyDir: {sizeLimit: 1Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: admin-web, namespace: admin-staging}
+spec:
+  selector: {app: admin-web}
+  ports:
+    - {name: http, port: 80, targetPort: http}

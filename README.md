@@ -219,6 +219,24 @@ Run `scripts/uninstall-observability.sh` on Rocky to remove the workloads and th
 manifests. It keeps the namespace, quota, and credential Secrets. It asks separately
 whether to delete the data PVCs.
 
+### Structured logs and request IDs (phase 1b)
+
+Apply the phase 1b service, Kong and Fluent Bit changes after the **16 December
+demo** and set `LOG_ENVIRONMENT=staging` in the service deployments. The route-scoped Kong plugins forward or generate `X-Request-Id` and echo
+the service's validated ID. Spring services and the audio cleaner emit that ID
+in their JSON logs as `request.id`. Fluent Bit promotes it to `request_id` in both
+stores. Kong's JSON access line includes the same ID and response status.
+
+- In OpenSearch Dashboards, open **Discover** with `logs-*` and search
+  `request_id:"REPLACE_WITH_REQUEST_ID"`.
+- In Grafana Explore, select Loki and use
+  `{namespace=~".+"} | json | request_id="REPLACE_WITH_REQUEST_ID"`.
+
+Copy the ID from the response header and choose a time range that covers the
+request. Upgrade Kong with `k8s/helm/kong-values.yaml`, apply the existing ingress
+manifests and their plugins, and upgrade Fluent Bit with
+`k8s/helm/fluent-bit-values.yaml` using the phase 1a install procedure.
+
 ## Kafka (phase 2)
 
 Rocky2 runs Strimzi 1.3.1, a single Kafka 4.3.2 KRaft broker/controller with a

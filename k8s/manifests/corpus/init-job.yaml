@@ -38,6 +38,7 @@ spec:
             - {name: admin, mountPath: /keys/admin, readOnly: true}
             - {name: app, mountPath: /keys/app, readOnly: true}
             - {name: backup, mountPath: /keys/backup, readOnly: true}
+            - {name: monitor, mountPath: /keys/monitor, readOnly: true}
       volumes:
         - name: scripts
           configMap: {name: mongo-scripts}
@@ -47,3 +48,5 @@ spec:
           secret: {secretName: mongodb-corpus-service}
         - name: backup
           secret: {secretName: mongodb-backup}
+        - name: monitor
+          secret: {secretName: mongodb-monitor, optional: true}

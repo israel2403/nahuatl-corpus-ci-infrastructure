@@ -1,0 +1,19 @@
+# Real listener on 192.168.1.20:4566 for the cluster, so firewalld applies (rocky-1 and pods only)
+# and the K3s Service works from pods on rocky2 too.
+[Unit]
+Description=LocalStack listener for the cluster
+Requires=localstack.service
+After=localstack.service
+
+[Container]
+ContainerName=localstack-proxy
+Image=docker.io/alpine/socat:1.8.0.3
+Network=host
+Exec=TCP-LISTEN:4566,bind=192.168.1.20,fork,reuseaddr TCP:127.0.0.1:4566
+PodmanArgs=--memory=64m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

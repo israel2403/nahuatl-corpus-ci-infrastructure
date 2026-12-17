@@ -57,6 +57,20 @@ spec:
                 secretKeyRef:
                   name: recording-feed
                   key: token
+            - name: REVIEW_SOURCE
+              value: "feed"
+            - name: REVIEW_KAFKA_BOOTSTRAP
+              value: platform-kafka-bootstrap.kafka.svc:9093
+            - name: REVIEW_KAFKA_USERNAME
+              value: review-service
+            - name: REVIEW_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-client
+                  key: password
+                  optional: true
+            - name: REVIEW_KAFKA_CA_PATH
+              value: /etc/kafka-client/ca.crt
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
@@ -78,9 +92,19 @@ spec:
             limits:
               memory: 640Mi
           volumeMounts:
+            - name: kafka-client
+              mountPath: /etc/kafka-client
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: kafka-client
+          secret:
+            secretName: kafka-client
+            optional: true
+            items:
+              - key: ca.crt
+                path: ca.crt
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

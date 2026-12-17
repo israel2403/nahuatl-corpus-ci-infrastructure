@@ -104,6 +104,14 @@ spec:
             matchExpressions:
               - {key: kubernetes.io/metadata.name, operator: In, values: [identity-staging, recording-staging, review-staging]}
         - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: corpus}
+          podSelector:
+            matchLabels: {app: corpus-service}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: goals}
+          podSelector:
+            matchLabels: {app: goals-service}
+        - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: notifications}
           podSelector:
             matchLabels: {app: notification-service}

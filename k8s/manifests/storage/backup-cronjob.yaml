@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: s3-backup
+  namespace: storage
+spec:
+  schedule: "30 3 * * *"
+  timeZone: America/Mexico_City
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 43200  # still run after a late boot (the servers may be off at night)
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 43200
+      template:
+        metadata:
+          labels: {app: s3-backup}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector: {tier: apps}
+          securityContext:
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: rclone/rclone:1.76.1
+              command: [/bin/sh, /scripts/backup.sh]
+              resources:
+                requests: {cpu: 50m, memory: 96Mi}
+                limits: {cpu: 500m, memory: 224Mi}
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              env:
+                - {name: RCLONE_CONFIG_STORAGE_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_STORAGE_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_STORAGE_REGION, value: us-east-1}
+                - {name: RCLONE_CONFIG_STORAGE_FORCE_PATH_STYLE, value: "true"}
+                - {name: RCLONE_CONFIG_STORAGE_ENDPOINT, value: "http://storage-filer.storage.svc:8333"}
+                - name: RCLONE_CONFIG_STORAGE_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef: {name: s3-backup, key: accessKey}
+                - name: RCLONE_CONFIG_STORAGE_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef: {name: s3-backup, key: secretKey}
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: backup, mountPath: /backup}
+          volumes:
+            - name: scripts
+              configMap: {name: storage-scripts}
+            - name: backup
+              hostPath:
+                path: /home/k3s-backups/storage
+                type: Directory

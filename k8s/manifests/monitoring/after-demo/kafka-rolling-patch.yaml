@@ -1,0 +1,23 @@
+# Merge patch for Kafka/platform in namespace kafka. Enabling JMX rolls the broker.
+spec:
+  kafka:
+    metricsConfig:
+      type: jmxPrometheusExporter
+      valueFrom:
+        configMapKeyRef: {name: platform-kafka-jmx, key: kafka.yml}
+  kafkaExporter:
+    groupRegex: "^(review|corpus|goals|notifier)$"
+    topicRegex: ".*"
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {memory: 96Mi}
+    template:
+      pod:
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - {key: tier, operator: In, values: [platform]}
+        tolerations:
+          - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}

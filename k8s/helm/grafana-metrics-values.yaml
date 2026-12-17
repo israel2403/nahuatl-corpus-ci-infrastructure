@@ -1,0 +1,23 @@
+datasources:
+  prometheus.yaml:
+    apiVersion: 1
+    prune: true
+    datasources:
+      - name: Prometheus
+        uid: platform-prometheus
+        type: prometheus
+        access: proxy
+        url: http://metrics-prometheus.monitoring.svc.cluster.local:9090
+        isDefault: false
+        editable: false
+dashboardProviders:
+  monitoring.yaml:
+    apiVersion: 1
+    providers:
+      - name: monitoring
+        folder: Platform metrics
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards/monitoring
+dashboardsConfigMaps:
+  monitoring: platform-metrics-dashboards

@@ -219,6 +219,344 @@ Run `scripts/uninstall-observability.sh` on Rocky to remove the workloads and th
 manifests. It keeps the namespace, quota, and credential Secrets. It asks separately
 whether to delete the data PVCs.
 
+## Kafka (phase 2)
+
+Rocky2 runs Strimzi 1.3.1, a single Kafka 4.3.2 KRaft broker/controller with a
+20 GiB `local-path` volume, and Kafbat UI v1.5.1. The only client listener uses
+TLS and SCRAM-SHA-512 on TCP 9093. Strimzi creates the topic ACLs and user Secrets
+in `kafka`. Application integration and Secret distribution start in phase 3.
+
+On Rocky, with the `kafka` namespace and its quota already present, run:
+
+```sh
+scripts/install-kafka.sh
+```
+
+From the laptop, open `scripts/observability-tunnel.sh` and visit
+`http://localhost:8080`. Kafbat is read-only. Log in as `admin`. To read the
+generated password, run this command yourself in your terminal on Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n kafka get secret kafka-ui-login -o jsonpath='{.data.password}' | base64 -d
+```
+
+### Kafka lab
+
+Run these commands from the checkout on Rocky:
+
+1. Run `scripts/kafka-lab.sh produce 12` to send 12 keyed records to `lab.exercise`.
+2. Run `scripts/kafka-lab.sh consume lab-demo`. The output shows each record's
+   partition, offset, key, and value. A new group starts at the earliest retained
+   offset. Press Ctrl-C to stop.
+3. Run `scripts/kafka-lab.sh groups` to see committed and latest offsets and lag
+   for groups starting with `lab-`. Restarting the same group resumes at its
+   committed offsets.
+4. Start `scripts/kafka-lab.sh consume lab-demo` in two terminals. Use a third
+   terminal to run `scripts/kafka-lab.sh groups` and check how consumer IDs split
+   the three partitions after the rebalance. Run `scripts/kafka-lab.sh produce 12`
+   in that terminal to see both consumers receive records. Stop one consumer
+   with Ctrl-C and run `groups` again to see the other take over its partitions.
+
+### Logs and removal
+
+In OpenSearch Dashboards Discover, select `logs-*` and filter for
+`namespace: kafka`. In Grafana Explore, select Loki and query `{namespace="kafka"}`.
+
+Run `scripts/uninstall-kafka.sh` on Rocky to remove the Kafka workloads and
+resources. It keeps the namespace and quota, retains the Kafka UI login Secret,
+and prompts before deleting the Kafka PVC. Back up the cluster and its credentials
+before removal if you need a recoverable copy.
+
+## Object storage (phase 4.0)
+
+SeaweedFS `4.57` (official chart `4.57.0`) runs one master, one volume server,
+and one filer with the S3 gateway on Rocky2. The three `local-path` PVCs hold
+master metadata (1 GiB), filer metadata (5 GiB), and audio data (100 GiB).
+Replication `000` keeps one primary copy. Rocky holds the nightly mirror.
+Recording-service continues using its filesystem volume in this phase.
+
+On Rocky, with the `storage` namespace and quota in place, confirm
+`/home/k3s-backups/storage` exists as a root-owned directory with mode 0700
+and the existing SELinux `container_file_t` rule applies. Install from the
+checkout:
+
+```sh
+scripts/install-storage.sh
+```
+
+The setup Job creates `recordings`, `cleaned`, and `corpus-releases`, enables
+and checks S3 versioning on `recordings`, and tests the identity grants.
+The endpoint is `http://storage-filer.storage.svc:8333` inside the cluster.
+Use the laptop's `scripts/observability-tunnel.sh` to open the filer UI at
+`http://localhost:8888`.
+
+| Identity | Read and list | Write |
+|---|---|---|
+| `recording-service` | `recordings` | `recordings` |
+| `audio-cleaning` | `recordings`, `cleaned` | `cleaned` |
+| `corpus-export` | All three buckets | `corpus-releases` |
+| `backup` | All three buckets | None |
+| `admin` | All three buckets | All three buckets and bucket administration |
+
+The setup Job is the only client that uses `admin`. The server generates
+each key pair and stores it in a Secret named `s3-<identity>`. To read a pair
+yourself, run the following in a private terminal on Rocky and choose the
+Secret for the operation:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n storage get secret s3-recording-service -o jsonpath='{.data.accessKey}' | base64 -d
+sudo -n /usr/local/bin/k3s kubectl -n storage get secret s3-recording-service -o jsonpath='{.data.secretKey}' | base64 -d
+```
+
+### Backup and restore
+
+At 03:30 America/Mexico_City, `s3-backup` runs `rclone sync` on Rocky and logs
+object counts and byte totals. The destination is
+`/home/k3s-backups/storage/<bucket>`. The mirror contains the current
+objects and follows source deletions. Historical versions remain in the
+primary `recordings` bucket.
+
+To restore `recordings`, start a loopback S3 port-forward in a terminal on
+Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n storage port-forward svc/storage-filer 8333:8333
+```
+
+In a second private shell with AWS CLI and read access to the backup directory,
+run the commands below. Replace `path/to/audio.wav` with the object key.
+Use the corresponding bucket writer Secret for `cleaned` or `corpus-releases`.
+Run either the single-object or the whole-bucket copy. The recursive copy
+preserves additional objects already on the server.
+
+```sh
+(
+  set +x
+  set -euo pipefail
+  k() { sudo -n /usr/local/bin/k3s kubectl -n storage "$@"; }
+  AWS_ACCESS_KEY_ID=$(k get secret s3-recording-service -o jsonpath='{.data.accessKey}' | base64 -d)
+  AWS_SECRET_ACCESS_KEY=$(k get secret s3-recording-service -o jsonpath='{.data.secretKey}' | base64 -d)
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=us-east-1
+  # One object
+  aws --endpoint-url http://127.0.0.1:8333 s3 cp \
+    /home/k3s-backups/storage/recordings/path/to/audio.wav s3://recordings/path/to/audio.wav
+  # Or the entire bucket
+  aws --endpoint-url http://127.0.0.1:8333 s3 cp --recursive \
+    /home/k3s-backups/storage/recordings/ s3://recordings/
+)
+```
+
+For a rollback or removal, run `scripts/uninstall-storage.sh` on Rocky. It
+retains the namespace, quota, credentials, and backup directory. Type
+`DELETE` only if the primary PVCs and their audio can be discarded.
+
+## Corpus database (phase 4.1)
+
+MongoDB `8.0.40` runs on Rocky2 as a single-member replica set named `rs0`,
+with a 10 GiB `local-path` PVC and a 256 MiB WiredTiger cache. The internal
+member address is `mongodb-0.mongodb.corpus.svc.cluster.local:27017`.
+The ClusterIP client endpoint is `mongodb-client.corpus.svc:27017`.
+
+On Rocky, create `/home/k3s-backups/corpus` as a root-owned mode 0700
+directory with the `container_file_t` policy for the backup tree. With the
+`corpus` namespace and quota already in place, run:
+
+```sh
+scripts/install-corpus-db.sh
+```
+
+The official image creates the first root user on a loopback-only temporary
+server when the PVC is empty. The init Job authenticates with that user,
+initiates `rs0`, waits for PRIMARY, and creates the scoped users. Reinstalling
+preserves existing credentials.
+
+| User | Authentication database | Role | Secret |
+|---|---|---|---|
+| `corpus-admin` | `admin` | `root`, for bootstrap and recovery | `mongodb-admin` |
+| `corpus-service` | `corpus` | `readWrite` on `corpus` | `mongodb-corpus-service` |
+| `corpus-backup` | `admin` | `backup` | `mongodb-backup` |
+
+Open `scripts/observability-tunnel.sh` from the laptop. Use the scoped
+`corpus-service` user for inspection. Read its password yourself in a
+private terminal on Rocky:
+
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n corpus get secret mongodb-corpus-service -o jsonpath='{.data.password}' | base64 -d
+```
+
+Connect with `mongosh` and enter the password at the hidden prompt:
+
+```sh
+mongosh 'mongodb://127.0.0.1:27017/corpus?directConnection=true&authSource=corpus' --username corpus-service
+```
+
+In Compass, use the same URI and set the username and password in the
+authentication fields. Direct connection keeps the client on the tunnel
+when the replica set advertises its cluster-only member address.
+
+### Corpus backups and restore
+
+At 03:15 America/Mexico_City, the CronJob writes a compressed archive of
+the `corpus` database on Rocky under `/home/k3s-backups/corpus`. It checks
+the gzip stream and runs `mongorestore --dryRun` before publishing the file,
+then removes archives older than seven days. Archive timestamps are UTC.
+This is a logical database dump without an oplog or account definitions.
+
+To restore, ensure the destination is initialized and pause corpus writers.
+On Rocky, open a loopback forward with
+`sudo -n /usr/local/bin/k3s kubectl -n corpus port-forward svc/mongodb-client 27017:27017`.
+In a separate shell with read access to the archive, choose the file and
+run the following. Use the password in `mongodb-admin` at the hidden prompt.
+`--drop` replaces collections included in the archive.
+
+```sh
+mongorestore --uri 'mongodb://127.0.0.1:27017/?directConnection=true' --username corpus-admin \
+  --authenticationDatabase admin --drop --stopOnError --nsInclude 'corpus.*' \
+  --archive=/home/k3s-backups/corpus/corpus-REPLACE_WITH_TIMESTAMP.archive.gz --gzip
+```
+
+Run `scripts/uninstall-corpus-db.sh` on Rocky to stop and remove the
+workloads. It preserves the namespace, quota, Secrets, and backup directory.
+It removes the primary PVC only when you type `DELETE`.
+
+## LocalStack (phase 6)
+
+AWS emulator for the Python Lambdas (`send-push`, `export-corpus`, `admin-summary`). Free **Hobby** licence
+(non-commercial): Lambda, SQS, EventBridge + Scheduler, SES, CloudWatch Logs, IAM and S3 are all included.
+
+### Where it runs and why
+
+LocalStack's Kubernetes Lambda executor is an Enterprise feature, so LocalStack runs **outside K3s**, as a
+Podman container on **rocky2**, managed by systemd (quadlets in `host/rocky2/etc/containers/systemd/`). It
+starts each Lambda as another Podman container through `/run/podman/podman.sock`.
+
+- LocalStack publishes only on `127.0.0.1:4566`: Podman's published ports bypass firewalld.
+- `localstack-proxy` (socat, host network) listens on `192.168.1.20:4566`, so firewalld applies: rocky-1
+  (rich rule) and pods (trusted `10.42.0.0/16`) only. Your laptop cannot reach it.
+- In the cluster it is `http://localstack.lambdas.svc.cluster.local:4566` (Service without selector +
+  EndpointSlice, `k8s/manifests/lambdas/localstack-service.yaml`).
+- Lambda containers sit on the Podman bridge `10.88.0.0/16`, which is in rocky2's trusted firewalld zone, and
+  resolve cluster names through CoreDNS (`LAMBDA_DOCKER_DNS=10.43.0.10`). Namespaces with default-deny admit
+  them explicitly, e.g. `filer-s3-from-lambdas` (S3 on 8333) in `k8s/manifests/lambdas/storage-networkpolicy.yaml`.
+- `flannel-udp-checksum.service` turns off TX checksum offload on `flannel.1` on rocky2: without it, NAT-ed
+  UDP across VXLAN (the Lambdas' DNS queries) never gets its replies. TCP was unaffected.
+- Lambdas cannot use the host network (LocalStack refuses to start their execution environment).
+
+### Install or update
+
+1. The auth token, once: create the account (Hobby plan), then in the secrets pane:
+   `ssh -t rocky '~/.local/bin/nsecret add LOCALSTACK_AUTH_TOKEN && ~/.local/bin/nsecret inject
+   LOCALSTACK_AUTH_TOKEN --k8s-secret lambdas/localstack-auth --key LOCALSTACK_AUTH_TOKEN'`
+   (the `lambdas` namespace must exist: `kubectl apply -f k8s/manifests/lambdas/namespace.yaml`).
+2. Images: rocky2's internet is slow and Docker Hub pulls stall. On the laptop:
+   `docker pull IMAGE && docker save IMAGE | ssh rocky2 'sudo podman load'` for
+   `docker.io/localstack/localstack:latest`, `docker.io/alpine/socat:1.8.0.3`, `public.ecr.aws/lambda/python:3.13`.
+3. `scripts/install-localstack.sh` from the laptop checkout. It copies the token from the Secret into
+   `/etc/localstack/auth.env` (root, 600) without printing it, installs the units and firewall rules, restarts
+   LocalStack and applies the namespace, Service and NetworkPolicy.
+
+### Check it
+
+```sh
+ssh rocky2 'systemctl is-active localstack localstack-proxy flannel-udp-checksum'
+ssh rocky2 'curl -s 127.0.0.1:4566/_localstack/info'      # edition, is_license_activated
+ssh rocky2 'sudo podman exec localstack awslocal lambda list-functions'
+ssh rocky2 'curl -s 127.0.0.1:4566/_aws/ses'               # emails "sent" through SES
+```
+
+Data persists in `/var/lib/localstack` (`PERSISTENCE=1`). Logs: `journalctl -u localstack` on rocky2.
+
+## Metrics (phase 7)
+
+`scripts/install-metrics.sh` installs kube-prometheus-stack **96.2.2** into
+`monitoring` and adds a datasource and three dashboards to the existing Grafana.
+It expects phase 1a Grafana, the corpus MongoDB, and the existing Rocky/rocky2
+network layout. `scripts/install-metrics.sh --render` renders both releases
+with the caller's Helm for local inspection. The install waits for Prometheus,
+Alertmanager, Grafana, and both standalone exporters. Grafana's upgrade affects
+the observability namespace.
+
+Prometheus has an 896 MiB memory limit and a 5 GiB local-path claim. Retention
+is capped at 15 days or 4 GiB. The monitoring quota is 1.5 GiB of memory limits.
+Alertmanager keeps notifications in its UI with an empty receiver.
+MongoDB's exporter has a separate 96 MiB limit in `corpus`. The provisioning
+script generates the monitor credentials on Rocky. A one-off job creates
+the `clusterMonitor` user on an existing replica set. The regular MongoDB
+initialization script also creates it when that job next runs.
+
+Node-exporter runs once per node, tolerates the rocky2 taint, shares the host
+PID namespace, and reads host `/proc`, `/sys`, and the root filesystem through
+read-only mounts. It uses host-to-container mount propagation for filesystem
+metrics and runs without a privileged container or host networking. The other
+monitoring workloads are scheduled on rocky2.
+
+### Targets
+
+| Target | How it is scraped |
+| --- | --- |
+| Kubernetes API, kubelet and cAdvisor | Chart monitors use ClusterIP API discovery and authenticated kubelet HTTPS on 10250. The chart skips kubelet certificate verification for the node endpoints. |
+| Nodes and workload state | Node-exporter and kube-state-metrics monitors from the chart. |
+| MongoDB | Percona MongoDB exporter on 9216 with the read-only cluster monitoring account. |
+| SeaweedFS | PodMonitor reads the existing named `metrics` ports on master, volume, and filer. The chart's monitoring switch creates monitor objects, while the component metrics ports are set separately. Check the rendered 4.57.0 port names and ports if none appear in Targets. |
+| LocalStack | Blackbox HTTP probe of `localstack.lambdas.svc:4566/_localstack/health`. It measures endpoint availability. |
+
+This K3s layout uses SQLite and embeds the scheduler and controller-manager.
+Dedicated etcd, scheduler, controller-manager, and kube-proxy targets are
+disabled. OpenSearch is omitted because it needs a separate metrics plugin
+or exporter. PVC alerts depend on the kubelet exposing volume statistics for
+the provisioner. Node filesystem metrics still cover the local storage mount.
+
+### Alerts and UI
+
+- Kong 5xx responses above 5% for 10 minutes.
+- Rising Kafka lag for 5 minutes in `review`, `corpus`, `goals`, or `notifier`.
+- Node filesystem or PVC usage above 80% for 5 minutes.
+- PostgreSQL, MongoDB, or S3 backup CronJob without a success in 26 hours.
+- More than three container restarts per pod in 30 minutes.
+- LocalStack probe failure for 5 minutes.
+
+Run `scripts/observability-tunnel.sh` and open Prometheus at
+`http://localhost:9090`, Alertmanager at `http://localhost:9093`, and Grafana
+at `http://localhost:3000`. In Prometheus, use **Status → Targets** and **Alerts**
+to check collection and rule evaluation. The dashboards live under **Platform
+metrics** in Grafana and use its cluster-local Prometheus datasource.
+
+### After the demo
+
+Apply these files individually after the demo. The base metrics installer
+leaves them for that maintenance window.
+
+- **Kafka**. Apply `k8s/manifests/monitoring/after-demo/kafka-metrics.yaml`, then
+  merge `kafka-rolling-patch.yaml` into the existing Kafka CR with
+  `kubectl -n kafka patch kafka platform --type=merge --patch-file k8s/manifests/monitoring/after-demo/kafka-rolling-patch.yaml`.
+  Strimzi 1.3 starts a Kafka Exporter Deployment for lag and enables the JVM
+  exporter on 9404. The JMX configuration change rolls the single broker and
+  interrupts Kafka during the rollout.
+- **Kong**. Upgrade the existing Kong release using its current chart and
+  `k8s/helm/kong-values.yaml` plus `k8s/helm/kong-metrics-after-demo-values.yaml`.
+  Opening the internal status listener can roll the gateway. Apply
+  `k8s/manifests/monitoring/after-demo/kong-metrics.yaml` for the global plugin,
+  private scrape Service, and port 8100 policy. These metrics activate the
+  5xx alert.
+- **Spring Boot**. Apply `k8s/manifests/monitoring/after-demo/spring-boot-metrics.yaml`
+  once the services include `io.micrometer:micrometer-registry-prometheus`,
+  expose `prometheus` in `management.endpoints.web.exposure.include`, and allow
+  the scraper to reach `/actuator/prometheus` in their security configuration.
+  The dedicated Services have no public route, and the policies scope the
+  added ingress to Prometheus. Enabling the endpoints requires a separate
+  application release.
+
+`scripts/uninstall-metrics.sh` removes the base stack and Grafana overlay and
+preserves the namespace, Prometheus claim, and MongoDB monitor credentials.
+The deferred platform changes have their own rollback window.
+
+References: [kube-prometheus-stack 96.2.2](https://github.com/prometheus-community/helm-charts/releases/tag/kube-prometheus-stack-96.2.2),
+[Strimzi 1.3 metrics example](https://github.com/strimzi/strimzi-kafka-operator/blob/1.3.0/examples/metrics/kafka-metrics.yaml),
+[Kong metrics](https://developer.konghq.com/plugins/prometheus/), and
+[Percona MongoDB exporter](https://github.com/percona/mongodb_exporter).
+
+## Events on Kafka (phase 3a)
+
 ## Events on Kafka (phase 3a and 3c)
 
 Wait until after the demo to deploy the Kafka-capable service images and the

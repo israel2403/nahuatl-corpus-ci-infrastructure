@@ -1,0 +1,75 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: combined
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  replicas: 1
+  roles: [broker, controller]
+  storage:
+    type: persistent-claim
+    size: 20Gi
+    class: local-path
+    deleteClaim: false
+  resources:
+    requests: {cpu: 250m, memory: 768Mi}
+    limits: {cpu: "1", memory: 1280Mi}
+  jvmOptions:
+    "-Xms": 768m
+    "-Xmx": 768m
+  template:
+    pod:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: tier, operator: In, values: [platform]}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: platform
+  namespace: kafka
+spec:
+  kafka:
+    version: 4.3.2
+    listeners:
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+        authentication: {type: scram-sha-512}
+    authorization: {type: simple}
+    config:
+      # Staging only. A single replica cannot tolerate broker or disk loss.
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      share.coordinator.state.topic.replication.factor: 1
+      share.coordinator.state.topic.min.isr: 1
+      auto.create.topics.enable: false
+  entityOperator:
+    topicOperator:
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {cpu: 300m, memory: 256Mi}
+    userOperator:
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {cpu: 300m, memory: 256Mi}
+    template:
+      pod:
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - {key: tier, operator: In, values: [platform]}
+        tolerations:
+          - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}

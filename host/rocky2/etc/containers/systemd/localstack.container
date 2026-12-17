@@ -1,0 +1,27 @@
+# LocalStack (phase 6): AWS emulator for the Python Lambdas. Publishes only on 127.0.0.1:4566;
+# localstack-proxy.container listens on 192.168.1.20:4566 for the cluster (firewalld: rocky-1 and pods).
+[Unit]
+Description=LocalStack AWS emulator
+After=network-online.target podman.socket
+Wants=network-online.target podman.socket
+
+[Container]
+ContainerName=localstack
+Image=docker.io/localstack/localstack:latest
+EnvironmentFile=/etc/localstack/auth.env
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+Environment=PERSISTENCE=1
+Environment=LAMBDA_KEEPALIVE_MS=300000
+Environment=LAMBDA_DOCKER_DNS=10.43.0.10
+Volume=/run/podman/podman.sock:/var/run/docker.sock
+Volume=/var/lib/localstack:/var/lib/localstack
+SecurityLabelDisable=true
+PublishPort=127.0.0.1:4566:4566
+PodmanArgs=--memory=2g
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

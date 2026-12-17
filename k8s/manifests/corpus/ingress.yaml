@@ -7,7 +7,7 @@ metadata:
   annotations:
     konghq.com/protocols: https
     konghq.com/https-redirect-status-code: "301"
-    konghq.com/plugins: corpus-rate-limit
+    konghq.com/plugins: corpus-rate-limit,request-correlation,request-id-sanitize
     konghq.com/strip-path: "false"
 spec:
   ingressClassName: kong
@@ -33,3 +33,30 @@ config:
   minute: 240
   policy: local
   limit_by: ip
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-correlation
+  namespace: corpus
+plugin: correlation-id
+config:
+  header_name: X-Request-Id
+  generator: uuid
+  echo_downstream: true
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-id-sanitize
+  namespace: corpus
+plugin: pre-function
+config:
+  access:
+    - |
+      -- Drop a malformed client id before correlation-id runs, so Kong
+      -- generates one and Kong, the service and the response share it.
+      local id = kong.request.get_header("X-Request-Id")
+      if id and (type(id) ~= "string" or #id < 8 or #id > 64 or not id:match("^[A-Za-z0-9%-]+$")) then
+        kong.service.request.clear_header("X-Request-Id")
+      end

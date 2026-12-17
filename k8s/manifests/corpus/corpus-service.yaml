@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: corpus-service
-          image: corpus-service:REPLACE_WITH_SHA
+          image: corpus-service:c0d3fa2
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true

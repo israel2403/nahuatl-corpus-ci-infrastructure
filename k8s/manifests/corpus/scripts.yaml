@@ -105,11 +105,17 @@ data:
     printf 'password: "%s"\n' "$password" > "$scratch/tools.yaml"
     unset password
     host=rs0/mongodb-client.corpus.svc:27017
-    if ! mongodump --config="$scratch/tools.yaml" --host="$host" --username="$username" \
-        --authenticationDatabase=admin --numParallelCollections=1 --db=corpus --archive="$archive" --gzip >/dev/null 2>&1; then
-      printf 'MongoDB corpus dump failed.\n' >&2
-      exit 1
-    fi
+    # MongoDB runs on rocky2, which may be off or still booting: retry the dump every 5 min for up to 6 hours.
+    attempt=1
+    until mongodump --config="$scratch/tools.yaml" --host="$host" --username="$username" \
+        --authenticationDatabase=admin --numParallelCollections=1 --db=corpus --archive="$archive" --gzip >/dev/null 2>&1; do
+      if [ "$attempt" -ge 72 ]; then
+        printf 'MongoDB corpus dump failed for 6 hours.\n' >&2
+        exit 1
+      fi
+      attempt=$((attempt + 1))
+      sleep 300
+    done
     if ! gzip -t "$archive" || ! mongorestore --config="$scratch/tools.yaml" --host="$host" \
         --username="$username" --authenticationDatabase=admin --archive="$archive" --gzip --dryRun >/dev/null 2>&1; then
       printf 'MongoDB corpus archive verification failed.\n' >&2

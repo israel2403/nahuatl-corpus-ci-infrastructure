@@ -1,0 +1,54 @@
+# Admin web API (NestJS). In-memory demo data for now, and no login yet:
+# it is reachable only inside the cluster (no Ingress) until identity's ADMIN JWT guards it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin-api
+  namespace: admin-staging
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: admin-api}
+  template:
+    metadata:
+      labels: {app: admin-api}
+    spec:
+      nodeSelector: {tier: apps}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: admin-api
+          # Promoted by Jenkins (staging/admin-api-promote) by digest.
+          image: israelhf24/admin-api@sha256:IMAGE_DIGEST_API
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: HOST, value: 0.0.0.0}
+            - {name: PORT, value: "3000"}
+          ports:
+            - {name: http, containerPort: 3000}
+          readinessProbe:
+            httpGet: {path: /api/v1/variants, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/v1/variants, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: admin-api, namespace: admin-staging}
+spec:
+  selector: {app: admin-api}
+  ports:
+    - {name: http, port: 3000, targetPort: http}

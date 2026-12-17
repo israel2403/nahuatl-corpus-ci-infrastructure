@@ -797,3 +797,39 @@ database, namespace, and 10 GiB PVC. Kong serves `/api/v1/notifications` and
    that account during its delivery hours. Confirm the inbox entry appears, the
    phone shows a notification, and tapping it opens the inbox. A correction
    request can test immediate delivery outside reminder hours.
+
+## Admin web (admin-staging)
+
+The corpus administration console: [admin-web](https://github.com/israel2403/admin-web)
+(React, served by nginx) and [admin-api](https://github.com/israel2403/admin-api) (NestJS,
+JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
+
+- **No public route yet.** admin-api has no login until the ADMIN JWT from identity guards it,
+  so there is no Ingress. NetworkPolicies allow only web → api and DNS.
+- **CI and deploy.**
+  - Jenkins multibranch jobs `admin-api-ci` and `admin-web-ci` scan GitHub every 2 minutes and
+    build every branch: Trivy source scan, Docker build with lint and tests inside, Trivy image
+    scan, smoke test.
+  - On `main` they push `israelhf24/<app>:sha-<commit>-build-<n>` and start
+    `staging/<app>-promote`, which checks the build's provenance, sets the image by digest and
+    rolls back if the rollout fails.
+  - Promotion uses the existing `jenkins-staging` service account; `rbac-jenkins.yaml` lets it
+    patch only these two Deployments.
+- **First install.** After the first `main` build publishes both images, put their digests in
+  `admin-api.yaml` and `admin-web.yaml`, then:
+
+  ```sh
+  sudo -n /usr/local/bin/k3s kubectl apply -f k8s/manifests/admin-staging/
+  ```
+
+- **Open the console** from a workstation (two terminals):
+
+  ```sh
+  ssh -N -L 127.0.0.1:8088:127.0.0.1:8088 rocky
+  ssh rocky 'sudo -n /usr/local/bin/k3s kubectl -n admin-staging port-forward svc/admin-web 8088:80'
+  ```
+
+  Then open `http://127.0.0.1:8088/`.
+- **Jenkins jobs** are defined in `docker/jenkins-controller/jenkins.yaml`. After changing it,
+  copy `docker/` to `/opt/nahuatl-ci/docker` on rocky, then run
+  `docker compose build jenkins-controller && docker compose up -d jenkins-controller`.

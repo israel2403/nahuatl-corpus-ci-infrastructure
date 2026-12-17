@@ -28,7 +28,7 @@ spec:
       containers:
         - name: identity-service
           # Bootstrap image tag: sha-139daa65bb1bb981f4579c439a6ef5b1fbf03a42-build-30
-          image: docker.io/israelhf24/identity-service@sha256:ac6425c918dd3757c7c13522b3eeff84ebec59cbfb4835408dc3bd5446acf7f9
+          image: docker.io/israelhf24/identity-service@sha256:1f04058628b2698a6b0c9794dbba9d830bfa5ae3caf61409664fe9ac20010407
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

@@ -71,6 +71,21 @@ spec:
                 secretKeyRef:
                   name: recording-feed
                   key: token
+            - name: RECORDING_KAFKA_ENABLED
+              value: "false"
+            - name: RECORDING_KAFKA_BOOTSTRAP
+              value: platform-kafka-bootstrap.kafka.svc:9093
+            - name: RECORDING_KAFKA_USERNAME
+              value: recording-service
+            - name: RECORDING_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-client
+                  key: password
+                  optional: true
+            - name: RECORDING_KAFKA_CA_PATH
+              value: /etc/kafka-client/ca.crt
+
             - name: RECORDING_AUDIO_BACKEND
               value: filesystem
             - name: RECORDING_AUDIO_S3_ENDPOINT
@@ -114,11 +129,21 @@ spec:
             limits:
               memory: 768Mi
           volumeMounts:
+            - name: kafka-client
+              mountPath: /etc/kafka-client
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             - name: recordings
               mountPath: /var/lib/recordings
       volumes:
+        - name: kafka-client
+          secret:
+            secretName: kafka-client
+            optional: true
+            items:
+              - key: ca.crt
+                path: ca.crt
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi

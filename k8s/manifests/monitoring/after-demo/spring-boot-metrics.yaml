@@ -1,0 +1,101 @@
+---
+apiVersion: v1
+kind: Service
+metadata: {name: identity-actuator-metrics, namespace: identity-staging, labels: {app: identity-actuator-metrics}}
+spec:
+  selector: {app: identity-service}
+  ports:
+    - {name: metrics, port: 8080, targetPort: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: identity-actuator-from-prometheus, namespace: identity-staging}
+spec:
+  podSelector:
+    matchLabels: {app: identity-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recording-actuator-metrics, namespace: recording-staging, labels: {app: recording-actuator-metrics}}
+spec:
+  selector: {app: recording-service}
+  ports:
+    - {name: metrics, port: 8080, targetPort: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: recording-actuator-from-prometheus, namespace: recording-staging}
+spec:
+  podSelector:
+    matchLabels: {app: recording-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: review-actuator-metrics, namespace: review-staging, labels: {app: review-actuator-metrics}}
+spec:
+  selector: {app: review-service}
+  ports:
+    - {name: metrics, port: 8080, targetPort: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: review-actuator-from-prometheus, namespace: review-staging}
+spec:
+  podSelector:
+    matchLabels: {app: review-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: {name: spring-boot, namespace: monitoring, labels: {release: metrics}}
+spec:
+  namespaceSelector: {matchNames: [identity-staging, recording-staging, review-staging]}
+  selector:
+    matchExpressions:
+      - {key: app, operator: In, values: [identity-actuator-metrics, recording-actuator-metrics, review-actuator-metrics]}
+  endpoints:
+    - {port: metrics, path: /actuator/prometheus, interval: 60s}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-spring-boot, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - {key: kubernetes.io/metadata.name, operator: In, values: [identity-staging, recording-staging, review-staging]}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [identity-service, recording-service, review-service]}
+      ports:
+        - {port: 8080, protocol: TCP}

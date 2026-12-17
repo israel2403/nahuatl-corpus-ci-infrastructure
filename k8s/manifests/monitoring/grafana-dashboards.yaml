@@ -1,0 +1,415 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: platform-metrics-dashboards, namespace: observability}
+data:
+  nodes.json: |
+    {
+      "uid": "platform-nodes",
+      "title": "Nodes and workloads",
+      "schemaVersion": 39,
+      "refresh": "1m",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Node CPU busy",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Available node memory",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_memory_MemAvailable_bytes",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Filesystem usage",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|devtmpfs|overlay|squashfs|ramfs\"} / node_filesystem_size_bytes)",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Container restarts in 30 minutes",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (namespace,pod) (increase(kube_pod_container_status_restarts_total[30m]))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  storage.json: |
+    {
+      "uid": "platform-storage",
+      "title": "Storage and backups",
+      "schemaVersion": 39,
+      "refresh": "1m",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "PVC usage",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Hours since successful backup",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "h"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(time() - kube_cronjob_status_last_successful_time{cronjob=~\"postgres-backup|mongodb-backup|s3-backup\"}) / 3600",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "MongoDB availability",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "mongodb_up",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "LocalStack probe",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "probe_success{job=\"localstack-health\"}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  traffic.json: |
+    {
+      "uid": "platform-traffic",
+      "title": "Gateway and Kafka",
+      "schemaVersion": 39,
+      "refresh": "1m",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Kong HTTP requests per second",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (service,code) (rate(kong_http_requests_total[5m]))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Kong HTTP 5xx share",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * sum(rate(kong_http_requests_total{code=~\"5..\"}[5m])) / clamp_min(sum(rate(kong_http_requests_total[5m])), 1e-9)",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Kafka lag by consumer group",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "platform:kafka_consumer_group_lag:sum",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Kafka partition health",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kafka_server_replica_manager",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        }
+      ]
+    }

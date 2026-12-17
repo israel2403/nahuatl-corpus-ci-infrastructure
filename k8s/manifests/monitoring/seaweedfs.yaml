@@ -1,0 +1,47 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: seaweedfs, namespace: monitoring, labels: {release: metrics}}
+spec:
+  namespaceSelector: {matchNames: [storage]}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: seaweedfs}
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [master, volume, filer]}
+  podMetricsEndpoints:
+    - {port: metrics, interval: 60s}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: seaweedfs-from-prometheus, namespace: storage}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: seaweedfs}
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [master, volume, filer]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 9324, endPort: 9327, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-seaweedfs, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: storage}
+          podSelector:
+            matchLabels: {app.kubernetes.io/instance: seaweedfs}
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [master, volume, filer]}
+      ports:
+        - {port: 9324, endPort: 9327, protocol: TCP}

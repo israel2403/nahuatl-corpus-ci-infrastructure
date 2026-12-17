@@ -1,0 +1,57 @@
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata: {name: prometheus, labels: {global: "true"}}
+plugin: prometheus
+config:
+  status_code_metrics: true
+  per_consumer: false
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kong-prometheus-status, namespace: kong, labels: {app: kong-prometheus-status}}
+spec:
+  selector: {app: staging-kong-gateway}
+  ports:
+    - {name: metrics, port: 8100, targetPort: 8100}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: {name: kong, namespace: monitoring, labels: {release: metrics}}
+spec:
+  namespaceSelector: {matchNames: [kong]}
+  selector:
+    matchLabels: {app: kong-prometheus-status}
+  endpoints:
+    - {port: metrics, interval: 60s}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kong-status-from-prometheus, namespace: kong}
+spec:
+  podSelector:
+    matchLabels: {app: staging-kong-gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: 8100, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-kong-status, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kong}
+          podSelector:
+            matchLabels: {app: staging-kong-gateway}
+      ports:
+        - {port: 8100, protocol: TCP}

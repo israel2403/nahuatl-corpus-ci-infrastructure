@@ -44,6 +44,6 @@ metadata:
   namespace: review-staging
 plugin: rate-limiting
 config:
-  minute: 240
+  minute: 600  # several phones on one Wi-Fi share a public IP
   policy: local
   limit_by: ip

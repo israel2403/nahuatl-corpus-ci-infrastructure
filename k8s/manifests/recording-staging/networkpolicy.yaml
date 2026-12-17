@@ -59,6 +59,54 @@ spec:
         - protocol: TCP
           port: 8080
 ---
+# Preserve the existing database, DNS and JWKS paths when enabling egress isolation.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: recording-service-egress
+  namespace: recording-staging
+spec:
+  podSelector:
+    matchLabels:
+      app: recording-service
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: identity-staging
+          podSelector:
+            matchLabels:
+              app: identity-service
+      ports:
+        - {protocol: TCP, port: 80}
+        - {protocol: TCP, port: 8080}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kafka
+          podSelector:
+            matchLabels:
+              strimzi.io/name: platform-kafka
+      ports:
+        - {protocol: TCP, port: 9093}
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

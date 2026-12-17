@@ -132,6 +132,16 @@ data:
     #!/bin/sh
     set -eu
     umask 077
+    # After a late boot the catch-up run starts before the store on rocky2 is ready: wait up to 15 min.
+    attempt=0
+    until rclone lsf storage:recordings --config /dev/null --s3-no-check-bucket --max-depth 1 >/dev/null 2>&1; do
+        attempt=$((attempt + 1))
+        if [ "$attempt" -ge 30 ]; then
+            printf 'Storage did not answer within 15 minutes.\n' >&2
+            exit 1
+        fi
+        sleep 30
+    done
     for bucket in recordings cleaned corpus-releases; do
         target="/backup/$bucket"
         mkdir -p "$target"

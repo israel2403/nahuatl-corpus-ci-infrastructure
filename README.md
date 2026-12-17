@@ -714,3 +714,36 @@ existing certificate for that hostname.
    JSON:API 401. With a specialist or admin token, check that stats and entries
    reflect the retained Kafka events. The initial counts can be zero while
    consumers catch up or when there are no eligible reviews.
+
+### goals-service (phase 5a)
+
+The goals service and its dedicated PostgreSQL StatefulSet run on **Rocky2**
+(`tier=platform`). PostgreSQL follows the review-staging model with a separate
+database, namespace and 10 GiB PVC so goals can be restarted and restored
+independently. Kong serves the API under
+`https://nahuatl-api.duckdns.org/api/v1/goals`.
+
+1. Create `goals` using `k8s/manifests/goals/namespace.yaml`. Provision the
+   `goals-db` Secret in that namespace with `username` and `password` keys through
+   the existing secret tooling. Apply the platform topics and KafkaUser for
+   `goals-service`, then run `scripts/provision-kafka-client.sh goals-service`.
+2. Apply the Kafka and identity-staging NetworkPolicy changes and
+   `k8s/manifests/goals/networkpolicy.yaml`. Apply
+   `k8s/manifests/goals/postgres-statefulset.yaml` and wait for PostgreSQL readiness.
+3. Build the JAR and local image from the goals-service checkout, then import
+   the image into the K3s image store on Rocky2.
+
+   ```sh
+   ./gradlew bootJar
+   docker build -t goals-service:REPLACE_WITH_SHA .
+   docker save goals-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
+   ```
+
+4. Substitute the image tag in `k8s/manifests/goals/goals-service.yaml`, apply
+   it, and wait for `kubectl -n goals rollout status deploy/goals-service`.
+   Apply `k8s/manifests/goals/ingress.yaml` after Kong is ready. Verify that
+   an unauthenticated `GET /api/v1/goals/me` returns a JSON:API 401 and an
+   active contributor or specialist can read their progress.
+5. Publishing starts disabled. Enable `GOALS_KAFKA_PUBLISH_ENABLED` once
+   notification-service is ready. Check lag for group `goals` and confirm
+   a test reminder reaches the inbox without duplicating it on replay.

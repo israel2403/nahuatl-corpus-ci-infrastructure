@@ -107,6 +107,10 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: corpus}
           podSelector:
             matchLabels: {app: corpus-service}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: goals}
+          podSelector:
+            matchLabels: {app: goals-service}
       ports:
         - {port: 9093, protocol: TCP}
 ---

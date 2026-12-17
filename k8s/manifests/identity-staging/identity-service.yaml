@@ -62,6 +62,20 @@ spec:
                   key: security-password
             - name: IDENTITY_JWT_PRIVATE_KEY_LOCATION
               value: file:/etc/identity/jwt/private.pem
+            - name: IDENTITY_KAFKA_ENABLED
+              value: "false"
+            - name: IDENTITY_KAFKA_BOOTSTRAP
+              value: platform-kafka-bootstrap.kafka.svc:9093
+            - name: IDENTITY_KAFKA_USERNAME
+              value: identity-service
+            - name: IDENTITY_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-client
+                  key: password
+                  optional: true
+            - name: IDENTITY_KAFKA_CA_PATH
+              value: /etc/kafka-client/ca.crt
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
@@ -83,12 +97,22 @@ spec:
             limits:
               memory: 768Mi
           volumeMounts:
+            - name: kafka-client
+              mountPath: /etc/kafka-client
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             - name: jwt
               mountPath: /etc/identity/jwt
               readOnly: true
       volumes:
+        - name: kafka-client
+          secret:
+            secretName: kafka-client
+            optional: true
+            items:
+              - key: ca.crt
+                path: ca.crt
         - name: tmp
           emptyDir:
             sizeLimit: 128Mi

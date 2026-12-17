@@ -111,6 +111,10 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: goals}
           podSelector:
             matchLabels: {app: goals-service}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: notifications}
+          podSelector:
+            matchLabels: {app: notification-service}
       ports:
         - {port: 9093, protocol: TCP}
 ---

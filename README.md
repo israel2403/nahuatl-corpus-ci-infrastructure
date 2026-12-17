@@ -747,3 +747,36 @@ independently. Kong serves the API under
 5. Publishing starts disabled. Enable `GOALS_KAFKA_PUBLISH_ENABLED` once
    notification-service is ready. Check lag for group `goals` and confirm
    a test reminder reaches the inbox without duplicating it on replay.
+
+### notification-service (phase 5a)
+
+The in-app inbox and its dedicated PostgreSQL StatefulSet run on **Rocky2**
+(`tier=platform`). PostgreSQL follows the goals-service model with a separate
+database, namespace, and 10 GiB PVC. Kong serves `/api/v1/notifications` and
+`/api/v1/notification-preferences` on the existing public hostname.
+
+1. Create `notifications` with `k8s/manifests/notifications/namespace.yaml`.
+   Provision `notification-db` in that namespace with `username` and `password`
+   keys using the existing secret tooling. Apply the Kafka topics and the
+   `notification-service` KafkaUser, then run
+   `scripts/provision-kafka-client.sh notification-service`. This helper extends
+   the version from `platform/phase-5a-goals-wiring`. The consumer uses group
+   `notifier` and reads `notifications.requested`.
+2. Apply the Kafka and identity-staging NetworkPolicy changes and
+   `k8s/manifests/notifications/networkpolicy.yaml`. Apply
+   `k8s/manifests/notifications/postgres-statefulset.yaml` and check its readiness.
+3. Build and import the image onto Rocky2 from the notification-service checkout.
+
+   ```sh
+   ./gradlew bootJar
+   docker build -t notification-service:REPLACE_WITH_SHA .
+   docker save notification-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
+   ```
+
+4. Substitute the image tag in `k8s/manifests/notifications/notification-service.yaml`,
+   apply it, and wait for `kubectl -n notifications rollout status deploy/notification-service`.
+   Apply `k8s/manifests/notifications/ingress.yaml` after Kong is ready.
+5. Check that the public inbox returns JSON:API 401 without a token and that an
+   authenticated user sees only their own inbox and preferences. Once the goals
+   relay is enabled, verify that a test reminder arrives and replay leaves the
+   unread count unchanged.

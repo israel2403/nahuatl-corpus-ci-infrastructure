@@ -182,5 +182,21 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: goals}
           podSelector:
             matchLabels: {app: goals-service}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: identity-service-from-notifications
+  namespace: identity-staging
+spec:
+  podSelector:
+    matchLabels: {app: identity-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: notifications}
+          podSelector:
+            matchLabels: {app: notification-service}
       ports:
         - {port: 8080, protocol: TCP}

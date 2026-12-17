@@ -833,3 +833,11 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
 - **Jenkins jobs** are defined in `docker/jenkins-controller/jenkins.yaml`. After changing it,
   copy `docker/` to `/opt/nahuatl-ci/docker` on rocky, then run
   `docker compose build jenkins-controller && docker compose up -d jenkins-controller`.
+- **After restarting the controller:**
+  - The `staging` folder is re-declared at start-up, which drops its `staging-kubeconfig`
+    credential. Promotions fail with "Could not find credentials entry" until the hourly timer
+    re-creates it. Run `systemctl --user start nahuatl-staging-credentials.service` to restore
+    it immediately.
+  - The first start that *creates* a multibranch job can leave it on disk but not loaded (the
+    API answers 404). One more `docker compose restart jenkins-controller` loads it. Check with
+    `/api/json?tree=jobs[fullName]`.

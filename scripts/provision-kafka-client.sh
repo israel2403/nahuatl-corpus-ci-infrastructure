@@ -7,7 +7,10 @@ case "${1:-}" in
     identity-service) namespace=identity-staging ;;
     recording-service) namespace=recording-staging ;;
     review-service) namespace=review-staging ;;
-    *) printf 'Usage: %s identity-service|recording-service|review-service\n' "$0" >&2; exit 2 ;;
+    corpus-service) namespace=corpus ;;
+    goals-service) namespace=goals ;;
+    notification-service) namespace=notifications ;;
+    *) printf 'Usage: %s identity-service|recording-service|review-service|corpus-service|goals-service|notification-service\n' "$0" >&2; exit 2 ;;
 esac
 if [[ $# != 1 ]]; then
     printf 'Expected exactly one service name.\n' >&2

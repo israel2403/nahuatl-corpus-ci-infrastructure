@@ -674,3 +674,43 @@ database-referenced objects missing locally, verifying their SHA-256 first.
 It never overwrites a conflicting local object. After a successful run, set
 `RECORDING_AUDIO_BACKEND=filesystem`, restore the writable mount on the
 Deployment, and bring recording-service back up. Keep S3 objects in place.
+
+### corpus-service (phase 4.2)
+
+Corpus runs on **Rocky2** (`tier=platform`), consumes the three platform Kafka
+topics as group `corpus`, and projects reviewed recordings into MongoDB. Kong
+serves the API at `https://nahuatl-api.duckdns.org/api/v1/corpus` using the
+existing certificate for that hostname.
+
+1. Finish the Kafka and corpus database setup above. Apply the KafkaUser for
+   `corpus-service` and wait for Strimzi to create its Secret in `kafka`.
+   Verify the database init Job completed and `mongodb-corpus-service` has a
+   `uri` key. On the cluster administration host, provision the app's Kafka
+   Secret with `scripts/provision-kafka-client.sh corpus-service`.
+2. Build the application JAR and tag the local container image with its
+   short Git SHA. Load that image on Rocky2 because the Deployment uses
+   `imagePullPolicy: Never`.
+
+   ```bash
+   ./gradlew bootJar
+   docker build -t corpus-service:REPLACE_WITH_SHA .
+   docker save corpus-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
+   ```
+
+3. Replace `REPLACE_WITH_SHA` in `k8s/manifests/corpus/corpus-service.yaml`.
+   From infrastructure, apply the policies before the workload and route.
+
+   ```bash
+   kubectl apply -f k8s/manifests/kafka/networkpolicy.yaml
+   kubectl apply -f k8s/manifests/identity-staging/networkpolicy.yaml
+   kubectl apply -f k8s/manifests/corpus/networkpolicy.yaml
+   kubectl apply -f k8s/manifests/corpus/corpus-service.yaml
+   kubectl -n corpus rollout status deployment/corpus-service
+   kubectl apply -f k8s/manifests/corpus/ingress.yaml
+   ```
+
+4. Check placement with `kubectl -n corpus get pods -l app=corpus-service -o wide`.
+   The unauthenticated public `GET /api/v1/corpus/stats` should return a
+   JSON:API 401. With a specialist or admin token, check that stats and entries
+   reflect the retained Kafka events. The initial counts can be zero while
+   consumers catch up or when there are no eligible reviews.

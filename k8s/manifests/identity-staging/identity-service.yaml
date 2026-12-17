@@ -38,6 +38,8 @@ spec:
             - name: http
               containerPort: 8080
           env:
+            - name: LOG_ENVIRONMENT
+              value: staging
             - name: SPRING_DATASOURCE_URL
               value: jdbc:postgresql://postgres:5432/identity
             - name: SPRING_DATASOURCE_USERNAME

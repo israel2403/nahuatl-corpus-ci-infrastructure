@@ -36,6 +36,14 @@ luaScripts:
       record["service"] = (k["labels"] or {})["app.kubernetes.io/name"]
                           or (k["labels"] or {})["app"] or k["container_name"] or "unknown"
       record["node"] = os.getenv("NODE_NAME")
+      local event = record["event"]
+      if type(event) == "table" then
+        local request = event["request"]
+        local id = type(request) == "table" and request["id"] or event["request.id"]
+        if type(id) == "string" and #id >= 8 and #id <= 64 and id:match("^[A-Za-z0-9%-]+$") then
+          record["request_id"] = id
+        end
+      end
       return 2, timestamp, record
     end
 config:

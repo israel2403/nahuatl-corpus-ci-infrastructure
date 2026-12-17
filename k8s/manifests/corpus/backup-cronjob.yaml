@@ -5,7 +5,7 @@ spec:
   schedule: "15 3 * * *"
   timeZone: America/Mexico_City
   concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 3600
+  startingDeadlineSeconds: 43200  # still run after a late boot (the servers may be off at night)
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 2
   jobTemplate:

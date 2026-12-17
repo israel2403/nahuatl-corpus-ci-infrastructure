@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: goals-service
-          image: goals-service:REPLACE_WITH_SHA
+          image: goals-service:4be500b
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true

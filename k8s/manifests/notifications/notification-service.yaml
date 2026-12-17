@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: notification-service
-          image: notification-service:REPLACE_WITH_SHA
+          image: notification-service:e7b87b5
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true

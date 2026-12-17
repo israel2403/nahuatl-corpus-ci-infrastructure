@@ -46,7 +46,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: goals-db, key: password}
             - {name: LOG_ENVIRONMENT, value: staging}
-            - {name: GOALS_KAFKA_PUBLISH_ENABLED, value: "false"}
+            - {name: GOALS_KAFKA_PUBLISH_ENABLED, value: "true"}
             - name: IDENTITY_JWKS_URI
               value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks
             - name: GOALS_KAFKA_BOOTSTRAP

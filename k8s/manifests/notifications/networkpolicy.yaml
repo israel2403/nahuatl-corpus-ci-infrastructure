@@ -20,6 +20,10 @@ spec:
         - {port: 8080, protocol: TCP}
   egress:
     - to:
+        - ipBlock: {cidr: 192.168.1.20/32}
+      ports:
+        - {port: 4566, protocol: TCP}
+    - to:
         - podSelector:
             matchLabels: {app: postgres}
       ports:

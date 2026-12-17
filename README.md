@@ -573,8 +573,6 @@ References: [kube-prometheus-stack 96.2.2](https://github.com/prometheus-communi
 [Kong metrics](https://developer.konghq.com/plugins/prometheus/), and
 [Percona MongoDB exporter](https://github.com/percona/mongodb_exporter).
 
-## Events on Kafka (phase 3a)
-
 ## Events on Kafka (phase 3a and 3c)
 
 Wait until after the demo to deploy the Kafka-capable service images and the
@@ -780,3 +778,55 @@ database, namespace, and 10 GiB PVC. Kong serves `/api/v1/notifications` and
    authenticated user sees only their own inbox and preferences. Once the goals
    relay is enabled, verify that a test reminder arrives and replay leaves the
    unread count unchanged.
+
+### notification-service (phase 5a)
+
+The in-app inbox and its dedicated PostgreSQL StatefulSet run on **Rocky2**
+(`tier=platform`). PostgreSQL follows the goals-service model with a separate
+database, namespace, and 10 GiB PVC. Kong serves `/api/v1/notifications` and
+`/api/v1/notification-preferences` on the existing public hostname.
+
+1. Create `notifications` with `k8s/manifests/notifications/namespace.yaml`.
+   Provision `notification-db` in that namespace with `username` and `password`
+   keys using the existing secret tooling. Apply the Kafka topics and the
+   `notification-service` KafkaUser, then run
+   `scripts/provision-kafka-client.sh notification-service`. This helper extends
+   the version from `platform/phase-5a-goals-wiring`. The consumer uses group
+   `notifier` and reads `notifications.requested`.
+2. Apply the Kafka and identity-staging NetworkPolicy changes and
+   `k8s/manifests/notifications/networkpolicy.yaml`. Apply
+   `k8s/manifests/notifications/postgres-statefulset.yaml` and check its readiness.
+3. Build and import the image onto Rocky2 from the notification-service checkout.
+
+   ```sh
+   ./gradlew bootJar
+   docker build -t notification-service:REPLACE_WITH_SHA .
+   docker save notification-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
+   ```
+
+4. Substitute the image tag in `k8s/manifests/notifications/notification-service.yaml`,
+   apply it, and wait for `kubectl -n notifications rollout status deploy/notification-service`.
+   Apply `k8s/manifests/notifications/ingress.yaml` after Kong is ready.
+5. Check that the public inbox returns JSON:API 401 without a token and that an
+   authenticated user sees only their own inbox and preferences. Once the goals
+   relay is enabled, verify that a test reminder arrives and replay leaves the
+   unread count unchanged.
+
+### Push notifications (phase 5b)
+
+1. Provision `lambdas/fcm-service-account` with key `credentials.json` for
+   Firebase project `nahuatl-corpus`. Provision `notifications/notifications-sqs`
+   with keys `accessKey` and `secretKey` via the existing secret tooling.
+   LocalStack accepts arbitrary nonempty SQS credentials. Keep both Secrets on the server.
+2. From the lambdas checkout run `scripts/tf.sh apply`. It reads the Firebase
+   credentials on the server and configures the `send-push` Lambda and the
+   `notifications-delivery` SQS event source.
+3. Deploy the updated notification-service image, ingress and NetworkPolicy.
+   Set `NOTIFICATIONS_PUSH_ENABLED` to `true` in the notification deployment
+   manifest and apply it when ready. Set it back to `false` to disable dispatch
+   and the relay.
+4. Build Android with the Firebase configuration for its application ID.
+   Sign in on a test phone, allow notifications, and publish a test reminder for
+   that account during its delivery hours. Confirm the inbox entry appears, the
+   phone shows a notification, and tapping it opens the inbox. A correction
+   request can test immediate delivery outside reminder hours.

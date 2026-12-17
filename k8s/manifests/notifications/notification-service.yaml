@@ -55,6 +55,17 @@ spec:
               valueFrom:
                 secretKeyRef: {name: kafka-client, key: password}
             - {name: NOTIFICATION_KAFKA_CA_PATH, value: /var/run/kafka/ca.crt}
+            - {name: NOTIFICATIONS_PUSH_ENABLED, value: "false"}
+            - {name: NOTIFICATIONS_SQS_ENDPOINT, value: "http://localstack.lambdas.svc:4566"}
+            - {name: NOTIFICATIONS_SQS_REGION, value: us-east-1}
+            - name: NOTIFICATIONS_SQS_QUEUE_URL
+              value: http://localstack.lambdas.svc:4566/queue/us-east-1/000000000000/notifications-delivery
+            - name: NOTIFICATIONS_SQS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: notifications-sqs, key: accessKey, optional: true}
+            - name: NOTIFICATIONS_SQS_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: notifications-sqs, key: secretKey, optional: true}
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

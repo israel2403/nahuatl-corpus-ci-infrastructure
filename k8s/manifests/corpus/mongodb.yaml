@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: Service
+metadata: {name: mongodb, namespace: corpus}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: mongodb}
+  ports:
+    - {name: mongo, port: 27017, targetPort: mongo}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mongodb-client, namespace: corpus}
+spec:
+  type: ClusterIP
+  selector: {app: mongodb}
+  ports:
+    - {name: mongo, port: 27017, targetPort: mongo}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: mongodb, namespace: corpus}
+spec:
+  replicas: 1
+  serviceName: mongodb
+  persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}
+  selector:
+    matchLabels: {app: mongodb}
+  template:
+    metadata:
+      labels: {app: mongodb}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: keyfile
+          image: mongo:8.0.40-noble
+          command: [sh, -ec, 'umask 077; rm -f /runtime/keyfile; cp /secret/keyfile /runtime/keyfile; chmod 0400 /runtime/keyfile']
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: secret, mountPath: /secret, readOnly: true}
+            - {name: keyfile, mountPath: /runtime}
+      containers:
+        - name: mongodb
+          image: mongo:8.0.40-noble
+          # The official entrypoint creates the first root user on a loopback-only
+          # temporary server. The init Job can then authenticate and initiate rs0.
+          args: [mongod, --bind_ip_all, --replSet, rs0, --auth, --keyFile, /runtime/keyfile, --wiredTigerCacheSizeGB, "0.25"]
+          ports:
+            - {name: mongo, containerPort: 27017}
+          env:
+            # Rocky runs the kernel in FIPS mode; Ubuntu's OpenSSL then expects a FIPS module the image does
+            # not ship and every digest fails. This makes OpenSSL inside the container ignore the kernel flag.
+            - {name: OPENSSL_FORCE_FIPS_MODE, value: "0"}
+            - {name: MONGO_INITDB_ROOT_USERNAME_FILE, value: /bootstrap/username}
+            - {name: MONGO_INITDB_ROOT_PASSWORD_FILE, value: /bootstrap/password}
+          resources:
+            requests: {cpu: 200m, memory: 384Mi}
+            limits: {cpu: "1", memory: 896Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          # TCP avoids the cost of starting mongosh repeatedly and admits the
+          # bootstrap Job before rs0 is initialized.
+          startupProbe:
+            tcpSocket: {port: mongo}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: mongo}
+          livenessProbe:
+            tcpSocket: {port: mongo}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+            - {name: keyfile, mountPath: /runtime, readOnly: true}
+            - {name: admin, mountPath: /bootstrap, readOnly: true}
+      volumes:
+        - name: secret
+          secret: {secretName: mongodb-keyfile, defaultMode: 0440}
+        - name: admin
+          secret: {secretName: mongodb-admin, defaultMode: 0440}
+        - name: keyfile
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources:
+          requests: {storage: 10Gi}

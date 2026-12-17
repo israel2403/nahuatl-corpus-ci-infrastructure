@@ -1,0 +1,239 @@
+# The kubelet's pod-local port-forwards bypass NetworkPolicy. No network peer gets filer UI access.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: storage
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress: []
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+  namespace: storage
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: master
+  namespace: storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: seaweedfs
+      app.kubernetes.io/component: master
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: master
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: volume
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: filer
+    ports:
+    - port: 9333
+      protocol: TCP
+    - port: 19333
+      protocol: TCP
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: master
+    ports:
+    - port: 9333
+      protocol: TCP
+    - port: 19333
+      protocol: TCP
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: volume
+    ports:
+    - port: 8080
+      protocol: TCP
+    - port: 18080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: volume
+  namespace: storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: seaweedfs
+      app.kubernetes.io/component: volume
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: master
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: volume
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: filer
+    ports:
+    - port: 8080
+      protocol: TCP
+    - port: 18080
+      protocol: TCP
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: master
+    ports:
+    - port: 9333
+      protocol: TCP
+    - port: 19333
+      protocol: TCP
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: volume
+    ports:
+    - port: 8080
+      protocol: TCP
+    - port: 18080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: filer
+  namespace: storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: seaweedfs
+      app.kubernetes.io/component: filer
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: filer
+    ports:
+    - port: 8888
+      protocol: TCP
+    - port: 18888
+      protocol: TCP
+  - from:
+    - podSelector:
+        matchExpressions:
+        - key: app
+          operator: In
+          values:
+          - storage-setup
+          - s3-backup
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: recording-staging
+    ports:
+    - port: 8333
+      protocol: TCP
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: master
+    ports:
+    - port: 9333
+      protocol: TCP
+    - port: 19333
+      protocol: TCP
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: volume
+    ports:
+    - port: 8080
+      protocol: TCP
+    - port: 18080
+      protocol: TCP
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: filer
+    ports:
+    - port: 8888
+      protocol: TCP
+    - port: 18888
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: s3-jobs
+  namespace: storage
+spec:
+  podSelector:
+    matchExpressions:
+    - key: app
+      operator: In
+      values:
+      - storage-setup
+      - s3-backup
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: filer
+    ports:
+    - port: 8333
+      protocol: TCP

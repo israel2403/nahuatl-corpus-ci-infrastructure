@@ -1,0 +1,149 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: identity-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: identity.users, patternType: literal}
+        operations: [Write, Describe]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: recording-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: recording.contributions, patternType: literal}
+        operations: [Write, Describe]
+      - resource: {type: topic, name: recording.reviews, patternType: literal}
+        operations: [Write, Describe]
+      - resource: {type: topic, name: notifications.requested, patternType: literal}
+        operations: [Write, Describe]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: review-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: review.verdicts, patternType: literal}
+        operations: [Write, Describe]
+      - resource: {type: topic, name: recording.contributions, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: recording.reviews, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: review, patternType: literal}
+        operations: [Read]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: goals-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: notifications.requested, patternType: literal}
+        operations: [Write, Describe]
+      - resource: {type: topic, name: identity.users, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: recording.contributions, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: recording.reviews, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: review.verdicts, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: goals, patternType: literal}
+        operations: [Read]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: notification-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: notifications.retry, patternType: literal}
+        operations: [Read, Write, Describe]
+      - resource: {type: topic, name: notifications.dlt, patternType: literal}
+        operations: [Write, Describe]
+      - resource: {type: topic, name: notifications.requested, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: notifications, patternType: literal}
+        operations: [Read]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: corpus-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: identity.users, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: recording.contributions, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: review.verdicts, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: corpus, patternType: literal}
+        operations: [Read]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: kafka-ui
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: "*", patternType: literal}
+        operations: [Read, Describe, DescribeConfigs]
+      - resource: {type: group, name: "*", patternType: literal}
+        operations: [Describe]
+      - resource: {type: cluster}
+        operations: [Describe, DescribeConfigs]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: lab
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: lab.exercise, patternType: literal}
+        operations: [Read, Write, Describe]
+      - resource: {type: group, name: lab-, patternType: prefix}
+        operations: [Read, Describe]

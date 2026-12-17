@@ -1,0 +1,95 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: identity.users
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    cleanup.policy: compact
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: recording.contributions
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: recording.reviews
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: review.verdicts
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: notifications.requested
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 604800000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: notifications.retry
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: notifications.dlt
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: lab.exercise
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 86400000

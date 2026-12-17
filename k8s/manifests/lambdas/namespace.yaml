@@ -1,0 +1,7 @@
+# Phase 6: LocalStack runs outside K3s (Podman on rocky2); this namespace only holds its
+# Service, the auth token Secret (from nsecret) and, later, configuration for the Lambdas.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lambdas
+  labels: {nahuatl.dev/purpose: lambdas}

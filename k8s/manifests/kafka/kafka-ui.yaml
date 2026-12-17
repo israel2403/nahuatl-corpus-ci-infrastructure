@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ui
+  namespace: kafka
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: kafka-ui}
+  template:
+    metadata:
+      labels: {app: kafka-ui}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      containers:
+        - name: kafka-ui
+          image: ghcr.io/kafbat/kafka-ui:v1.5.1
+          ports:
+            - {name: http, containerPort: 8080}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          env:
+            - {name: JAVA_TOOL_OPTIONS, value: "-Xms64m -Xmx256m"}
+            - {name: DYNAMIC_CONFIG_ENABLED, value: "false"}
+            - {name: AUTH_TYPE, value: LOGIN_FORM}
+            - {name: SPRING_SECURITY_USER_NAME, value: admin}
+            - name: SPRING_SECURITY_USER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: kafka-ui-login, key: password}
+            - {name: KAFKA_CLUSTERS_0_NAME, value: platform}
+            - {name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS, value: "platform-kafka-bootstrap:9093"}
+            - {name: KAFKA_CLUSTERS_0_READONLY, value: "true"}
+            - {name: KAFKA_CLUSTERS_0_PROPERTIES_SECURITY_PROTOCOL, value: SASL_SSL}
+            - {name: KAFKA_CLUSTERS_0_PROPERTIES_SASL_MECHANISM, value: SCRAM-SHA-512}
+            - name: KAFKA_CLUSTERS_0_PROPERTIES_SASL_JAAS_CONFIG
+              valueFrom:
+                secretKeyRef: {name: kafka-ui, key: sasl.jaas.config}
+            - {name: KAFKA_CLUSTERS_0_PROPERTIES_SSL_TRUSTSTORE_TYPE, value: PEM}
+            - {name: KAFKA_CLUSTERS_0_PROPERTIES_SSL_TRUSTSTORE_LOCATION, value: /ca/ca.crt}
+          volumeMounts:
+            - {name: cluster-ca, mountPath: /ca, readOnly: true}
+          startupProbe:
+            httpGet: {path: /actuator/health, port: http}
+            failureThreshold: 30
+            periodSeconds: 5
+          readinessProbe:
+            httpGet: {path: /actuator/health, port: http}
+      volumes:
+        - name: cluster-ca
+          secret:
+            secretName: platform-cluster-ca-cert
+            items:
+              - {key: ca.crt, path: ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui
+  namespace: kafka
+spec:
+  type: ClusterIP
+  selector: {app: kafka-ui}
+  ports:
+    - {name: http, port: 8080, targetPort: http}

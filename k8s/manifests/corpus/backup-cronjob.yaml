@@ -11,7 +11,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 2
-      activeDeadlineSeconds: 3600
+      activeDeadlineSeconds: 25200  # room for the 6 h wait for rocky2
       template:
         metadata:
           labels: {app: mongodb-backup}

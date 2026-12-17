@@ -1,6 +1,10 @@
 apiVersion: configuration.konghq.com/v1
 kind: KongClusterPlugin
-metadata: {name: prometheus, labels: {global: "true"}}
+# Without the ingress-class annotation the controller ignores this plugin.
+metadata:
+  name: prometheus
+  labels: {global: "true"}
+  annotations: {kubernetes.io/ingress.class: kong}
 plugin: prometheus
 config:
   status_code_metrics: true
@@ -22,7 +26,8 @@ spec:
   selector:
     matchLabels: {app: kong-prometheus-status}
   endpoints:
-    - {port: metrics, interval: 60s}
+    # Keep Kong's own service label (the route's upstream) instead of the scrape Service name.
+    - {port: metrics, interval: 60s, honorLabels: true}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

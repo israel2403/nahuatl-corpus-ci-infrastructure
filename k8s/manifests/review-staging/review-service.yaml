@@ -25,7 +25,7 @@ spec:
           # Built from main and imported into K3s, like recording-service:
           #   ./gradlew bootJar && docker build -t review-service:<short-sha> .
           #   docker save review-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/review-service:adad07c
+          image: docker.io/library/review-service:fc78a14
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true
@@ -58,7 +58,7 @@ spec:
                   name: recording-feed
                   key: token
             - name: REVIEW_SOURCE
-              value: "feed"
+              value: "kafka"
             - name: REVIEW_KAFKA_BOOTSTRAP
               value: platform-kafka-bootstrap.kafka.svc:9093
             - name: REVIEW_KAFKA_USERNAME
@@ -71,6 +71,8 @@ spec:
                   optional: true
             - name: REVIEW_KAFKA_CA_PATH
               value: /etc/kafka-client/ca.crt
+            - name: REVIEW_KAFKA_PUBLISH_ENABLED
+              value: "true"
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

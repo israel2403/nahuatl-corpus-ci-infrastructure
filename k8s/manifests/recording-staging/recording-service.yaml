@@ -41,7 +41,7 @@ spec:
           # Until recording-service has a pipeline, the image is built from main and imported into K3s:
           #   ./gradlew bootJar && docker build -t recording-service:<short-sha> .
           #   docker save recording-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/recording-service:9f3a205
+          image: docker.io/library/recording-service:6caacc3
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true
@@ -72,7 +72,7 @@ spec:
                   name: recording-feed
                   key: token
             - name: RECORDING_KAFKA_ENABLED
-              value: "false"
+              value: "true"
             - name: RECORDING_KAFKA_BOOTSTRAP
               value: platform-kafka-bootstrap.kafka.svc:9093
             - name: RECORDING_KAFKA_USERNAME

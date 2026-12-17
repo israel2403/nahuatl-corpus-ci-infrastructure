@@ -16,7 +16,7 @@ metadata:
   namespace: identity-staging
 plugin: rate-limiting
 config:
-  minute: 30
+  minute: 60  # several phones on one Wi-Fi share a public IP
   policy: local
   limit_by: ip
 ---

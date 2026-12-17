@@ -1,0 +1,3 @@
+gateway:
+  env:
+    status_listen: "0.0.0.0:8100"

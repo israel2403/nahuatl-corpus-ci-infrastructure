@@ -23,7 +23,7 @@ spec:
       containers:
         - name: admin-api
           # Promoted by Jenkins (staging/admin-api-promote) by digest.
-          image: israelhf24/admin-api@sha256:IMAGE_DIGEST_API
+          image: israelhf24/admin-api@sha256:8b6b6f01a56f06dd3a69f2144369c353bca14832a60cd293c892908c0824a3bc
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true

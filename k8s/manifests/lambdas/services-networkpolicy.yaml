@@ -1,0 +1,44 @@
+# The Lambdas run in LocalStack on rocky2 (Podman, 10.88.0.0/16), outside the pod network, and reach
+# Services through flannel with their own addresses (see storage-networkpolicy.yaml). This is the
+# least NetworkPolicy allows: only that network, only the three Services the scheduled Lambdas call,
+# only the app port. Every request still needs an identity access token (the lambdas@ ADMIN service
+# account), so this opens a network path, not access.
+#   export-corpus: identity (sign-in) + corpus.   admin-summary: identity + goals.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: corpus-service-from-lambdas, namespace: corpus}
+spec:
+  podSelector:
+    matchLabels: {app: corpus-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.88.0.0/16}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: identity-service-from-lambdas, namespace: identity-staging}
+spec:
+  podSelector:
+    matchLabels: {app: identity-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.88.0.0/16}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: goals-service-from-lambdas, namespace: goals}
+spec:
+  podSelector:
+    matchLabels: {app: goals-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.88.0.0/16}
+      ports:
+        - {port: 8080, protocol: TCP}

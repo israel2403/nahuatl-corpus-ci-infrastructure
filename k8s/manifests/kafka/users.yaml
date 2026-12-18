@@ -47,6 +47,8 @@ spec:
         operations: [Read, Describe]
       - resource: {type: topic, name: recording.reviews, patternType: literal}
         operations: [Read, Describe]
+      - resource: {type: topic, name: admin.assignments, patternType: literal}
+        operations: [Read, Describe]
       - resource: {type: group, name: review, patternType: literal}
         operations: [Read]
 ---
@@ -141,3 +143,28 @@ spec:
         operations: [Read, Write, Describe]
       - resource: {type: group, name: lab-, patternType: prefix}
         operations: [Read, Describe]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: admin-api
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: scram-sha-512}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: admin.assignments, patternType: literal}
+        operations: [Write, Describe]
+      - resource: {type: topic, name: identity.users, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: recording.contributions, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: topic, name: review.verdicts, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: admin, patternType: literal}
+        operations: [Read]
+      # Idempotent producer.
+      - resource: {type: cluster}
+        operations: [IdempotentWrite]

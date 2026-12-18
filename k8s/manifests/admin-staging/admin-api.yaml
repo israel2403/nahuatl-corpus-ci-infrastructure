@@ -23,7 +23,7 @@ spec:
       containers:
         - name: admin-api
           # Promoted by Jenkins (staging/admin-api-promote) by digest.
-          image: israelhf24/admin-api@sha256:8b6b6f01a56f06dd3a69f2144369c353bca14832a60cd293c892908c0824a3bc
+          image: israelhf24/admin-api@sha256:fb077c1432794f8db45f01d63a91d13fdc383c8c00652cce9d7dab56576e60da
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
@@ -32,18 +32,43 @@ spec:
           env:
             - {name: HOST, value: 0.0.0.0}
             - {name: PORT, value: "3000"}
+            - {name: DATA_SOURCE, value: postgres}
+            - {name: PGHOST, value: postgres.admin-db.svc.cluster.local}
+            - {name: PGPORT, value: "5432"}
+            - {name: PGDATABASE, value: admin}
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef: {name: admin-db, key: username}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: admin-db, key: password}
+            - {name: KAFKA_BOOTSTRAP, value: platform-kafka-bootstrap.kafka.svc.cluster.local:9093}
+            - {name: KAFKA_USERNAME, value: admin-api}
+            - name: KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: kafka-client, key: password}
+            - {name: KAFKA_CA_PATH, value: /var/run/kafka/ca.crt}
+            - {name: IDENTITY_JWKS_URI, value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks}
+            - {name: IDENTITY_URL, value: http://identity-service.identity-staging.svc.cluster.local}
           ports:
             - {name: http, containerPort: 3000}
           readinessProbe:
-            httpGet: {path: /api/v1/variants, port: http}
+            httpGet: {path: /api/v1/admin/health, port: http}
             periodSeconds: 10
           livenessProbe:
-            httpGet: {path: /api/v1/variants, port: http}
-            initialDelaySeconds: 10
+            httpGet: {path: /api/v1/admin/health, port: http}
+            initialDelaySeconds: 20
             periodSeconds: 20
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: kafka-ca, mountPath: /var/run/kafka, readOnly: true}
+      volumes:
+        - name: kafka-ca
+          secret:
+            secretName: kafka-client
+            items: [{key: ca.crt, path: ca.crt}]
 ---
 apiVersion: v1
 kind: Service

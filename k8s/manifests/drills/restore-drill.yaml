@@ -28,8 +28,8 @@ data:
       cp "$latest" "$target/backup$suffix"
       cp "${latest%$suffix}.counts.json" "$target/counts.json"
     }
-    for db in identity recording review goals notifications; do
-      case "$db" in identity|recording|review) dir="$db-staging";; *) dir=$db;; esac
+    for db in identity recording review goals notifications admin; do
+      case "$db" in identity|recording|review) dir="$db-staging";; admin) dir=admin-db;; *) dir=$db;; esac
       stage_pair "/backups/$dir" "$db-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9].dump" .dump "/work/pg/$db"
     done
     stage_pair /backups/corpus 'corpus-*.archive.gz' .archive.gz /work/mongo
@@ -63,7 +63,7 @@ data:
     pg_ctl -D /data/db -o "-c listen_addresses='' -k $PGHOST" -w start >/dev/null
     trap 'pg_ctl -D /data/db -m fast stop >/dev/null' EXIT
     failed=0
-    for db in identity recording review goals notifications; do
+    for db in identity recording review goals notifications admin; do
       start=$(date +%s)
       dir="/work/pg/$db"
       if [ -f "$dir/backup.dump" ] && createdb "$db" &&

@@ -804,8 +804,22 @@ The corpus administration console: [admin-web](https://github.com/israel2403/adm
 (React, served by nginx) and [admin-api](https://github.com/israel2403/admin-api) (NestJS,
 JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
 
-- **No public route yet.** admin-api has no login until the ADMIN JWT from identity guards it,
-  so there is no Ingress. NetworkPolicies allow only web → api and DNS.
+- **Login and data.** Every admin-api route except `GET /api/v1/admin/health` needs an identity
+  access token with the `ADMIN` role (401 without one, 403 without the role). admin-web signs in
+  through identity's `/api/v1/sessions`, which its nginx forwards to identity.
+  - Data lives in PostgreSQL in the `admin-db` namespace (separate because `admin-staging`
+    enforces Pod Security restricted and the backup uses hostPath). It is backed up nightly to
+    `/home/k3s-backups/admin-db` and covered by the restore drill. Create its credentials with
+    `scripts/provision-admin-db-secret.sh` (Secret `admin-db` in both namespaces).
+  - admin-api reads `identity.users`, `recording.contributions` and `review.verdicts` as Kafka
+    group `admin`, and publishes assignment changes to the compacted topic `admin.assignments`
+    (KafkaUser `admin-api`; `scripts/provision-kafka-client.sh admin-api`).
+- **First administrator.** `scripts/bootstrap-identity-admin.sh <email> "<full name>"` runs
+  identity's `bootstrap-admin` mode once (it does nothing if an ADMIN exists). The password is
+  generated into Secret `identity-bootstrap-admin` in `identity-staging` and never printed; read it
+  on rocky with
+  `sudo -n /usr/local/bin/k3s kubectl -n identity-staging get secret identity-bootstrap-admin -o jsonpath='{.data.password}' | base64 -d`.
+- **No public route yet.** There is no Ingress; open the console with the port-forward below.
 - **CI and deploy.**
   - Jenkins multibranch jobs `admin-api-ci` and `admin-web-ci` scan GitHub every 2 minutes and
     build every branch: Trivy source scan, Docker build with lint and tests inside, Trivy image
@@ -829,7 +843,7 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
   ssh rocky 'sudo -n /usr/local/bin/k3s kubectl -n admin-staging port-forward svc/admin-web 8088:80'
   ```
 
-  Then open `http://127.0.0.1:8088/`.
+  Then open `http://127.0.0.1:8088/admin/`.
 - **Jenkins jobs** are defined in `docker/jenkins-controller/jenkins.yaml`. After changing it,
   copy `docker/` to `/opt/nahuatl-ci/docker` on rocky, then run
   `docker compose build jenkins-controller && docker compose up -d jenkins-controller`.

@@ -13,7 +13,7 @@ spec:
           labels: {severity: warning}
           annotations: {summary: "Kong 5xx responses exceed 5%"}
         - record: platform:kafka_consumer_group_lag:sum
-          expr: sum by (consumergroup) (clamp_min(kafka_consumergroup_lag{consumergroup=~"review|corpus|goals|notifier"}, 0))
+          expr: sum by (consumergroup) (clamp_min(kafka_consumergroup_lag{consumergroup=~"review|corpus|goals|notifier|admin"}, 0))
         - alert: KafkaConsumerLagGrowing
           expr: deriv(platform:kafka_consumer_group_lag:sum[5m]) > 0
           for: 5m

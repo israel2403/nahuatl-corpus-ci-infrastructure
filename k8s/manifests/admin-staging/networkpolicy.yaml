@@ -28,7 +28,7 @@ spec:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
 ---
-# The API accepts the web pod and anonymous contract checks; it makes no outbound calls.
+# The API accepts the web pod and anonymous contract checks.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: admin-api-access, namespace: admin-staging}
@@ -46,3 +46,60 @@ spec:
             matchLabels: {app: jsonapi-contract}
       ports:
         - {port: 3000, protocol: TCP}
+---
+# admin-api reaches its database, Kafka and identity (JWKS and forwarded registrations), nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: admin-api-egress, namespace: admin-staging}
+spec:
+  podSelector:
+    matchLabels: {app: admin-api}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: admin-db}
+          podSelector:
+            matchLabels: {app: postgres}
+      ports:
+        - {port: 5432, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kafka}
+          podSelector:
+            matchLabels: {strimzi.io/name: platform-kafka}
+      ports:
+        - {port: 9093, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: identity-staging}
+          podSelector:
+            matchLabels: {app: identity-service}
+      ports:
+        - {port: 8080, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# admin-web's nginx forwards sign-in, refresh and sign-out to identity (used through a port-forward;
+# behind Kong the browser reaches identity directly on the same origin).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: admin-web-to-identity, namespace: admin-staging}
+spec:
+  podSelector:
+    matchLabels: {app: admin-web}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: identity-staging}
+          podSelector:
+            matchLabels: {app: identity-service}
+      ports:
+        - {port: 8080, protocol: TCP}

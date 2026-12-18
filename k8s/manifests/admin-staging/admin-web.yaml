@@ -22,7 +22,7 @@ spec:
       containers:
         - name: admin-web
           # Promoted by Jenkins (staging/admin-web-promote) by digest.
-          image: israelhf24/admin-web@sha256:8ea5d951168d670b3dba708029672cef4a9bd42771ef308fb48a7a8d5fdb9ef1
+          image: israelhf24/admin-web@sha256:8920110f57b88057ab6c40c62382f47848de2a39234962d9e960387ba1d51dfd
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
@@ -31,6 +31,7 @@ spec:
           env:
             # Fully qualified: nginx's runtime resolver does not use search domains.
             - {name: API_UPSTREAM, value: "http://admin-api.admin-staging.svc.cluster.local:3000"}
+            - {name: IDENTITY_UPSTREAM, value: "http://identity-service.identity-staging.svc.cluster.local"}
           ports:
             - {name: http, containerPort: 8080}
           readinessProbe:

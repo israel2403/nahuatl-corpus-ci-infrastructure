@@ -27,8 +27,8 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: goals-service
-          image: goals-service:4be500b
-          imagePullPolicy: Never
+          image: israelhf24/goals-service@sha256:da8131e65ea369ae0ea4c49403a50c194579a86d92f32509c81f7b7995fb76ac
+          imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

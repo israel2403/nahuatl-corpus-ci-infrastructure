@@ -865,6 +865,8 @@ Manifests: `k8s/manifests/drills/`. Both jobs run on rocky.
   - return `data` on 2xx and `errors[]` (with `status` and `code`) otherwise;
   - answer 415 to a `text/plain` body and 406 to `Accept: text/html`. A JSON:API 401, 404 or 405
     is accepted where auth or routing runs first.
+  - Methods a route does not expose get a JSON:API 405 from Kong itself (identity:
+    `k8s/manifests/identity-staging/ingress-method-guard.yaml`), not Kong's own 404 page.
 - **Alerts:**
   - `RestoreDrillFailed` and `JsonApiContractBroken` fire when the last scheduled run did not
     succeed;

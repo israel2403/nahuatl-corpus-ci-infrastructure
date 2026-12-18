@@ -99,7 +99,7 @@ data:
                 if document data && { [ "$service" != admin ] || [ "$path" != /api/v1/variants ] || [ "$status" = 200 ]; }; then ok=1; reason=data; fi;;
               normal:4??|normal:5??)
                 if document errors && { [ "$service" != admin ] || [ "$path" != /api/v1/variants ]; }; then ok=1; reason=errors; fi;;
-              media:415|media:401|media:404|media:405|accept:406|accept:401)
+              media:415|media:401|media:404|media:405|accept:406|accept:401|accept:405)
                 if document errors; then ok=1; reason="error-$status"; fi;;
             esac;;
           *) reason='unexpected content type';;

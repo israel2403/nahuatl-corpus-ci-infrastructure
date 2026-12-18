@@ -27,8 +27,8 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: corpus-service
-          image: corpus-service:c0d3fa2
-          imagePullPolicy: Never
+          image: israelhf24/corpus-service@sha256:61a6aa10562a2ae37b018c28e8db6428cf4bbd2bf657754aa09c6dcc06fc9273
+          imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

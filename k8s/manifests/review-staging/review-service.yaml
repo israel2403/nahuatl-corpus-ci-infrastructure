@@ -26,8 +26,8 @@ spec:
           # Built from main and imported into K3s, like recording-service:
           #   ./gradlew bootJar && docker build -t review-service:<short-sha> .
           #   docker save review-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/review-service:23e83b8
-          imagePullPolicy: Never
+          image: israelhf24/review-service@sha256:b74e29b419f71db0b42337f4f760947f0b4650f9f5f7ee04c6d359e40a2ad846
+          imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

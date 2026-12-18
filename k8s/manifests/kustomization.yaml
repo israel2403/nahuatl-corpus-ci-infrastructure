@@ -8,6 +8,7 @@ resources:
   - identity-staging/identity-service.yaml
   - identity-staging/ingress.yaml
   - identity-staging/ingress-sessions.yaml
+  - identity-staging/ingress-method-guard.yaml
   - identity-staging/kong-plugins.yaml
   - identity-staging/rbac-jenkins.yaml
   - identity-staging/networkpolicy.yaml

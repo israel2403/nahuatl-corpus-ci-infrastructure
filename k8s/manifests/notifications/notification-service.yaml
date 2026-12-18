@@ -24,6 +24,7 @@ spec:
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: notification-service
           image: notification-service:e7b87b5
@@ -76,6 +77,10 @@ spec:
             httpGet:
               path: /actuator/health/liveness
               port: http
+          lifecycle:
+            # Let Kong and the Service stop routing here before shutdown starts.
+            preStop:
+              sleep: {seconds: 10}
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -104,6 +109,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  annotations:
+    # Kong proxies to the Service address, so pod changes need no Kong reconfiguration.
+    ingress.kubernetes.io/service-upstream: "true"
   name: notification-service
   namespace: notifications
 spec:

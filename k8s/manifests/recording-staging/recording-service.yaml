@@ -17,9 +17,11 @@ metadata:
   namespace: recording-staging
 spec:
   replicas: 1
-  # One pod owns the recordings volume (ReadWriteOnce).
+  # The recordings volume (pre-S3 copies, kept for rollback) is mounted read-only and ReadWriteOnce
+  # means one node, so the new pod may start beside the old one on the same node.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
   selector:
     matchLabels:
       app: recording-service
@@ -40,6 +42,7 @@ spec:
         # mount cannot relabel it, so pods that read it use the same level.
         seLinuxOptions:
           level: "s0:c440,c821"
+      terminationGracePeriodSeconds: 45
       containers:
         - name: recording-service
           # Until recording-service has a pipeline, the image is built from main and imported into K3s:
@@ -124,6 +127,10 @@ spec:
             httpGet:
               path: /actuator/health/liveness
               port: http
+          lifecycle:
+            # Let Kong and the Service stop routing here before shutdown starts.
+            preStop:
+              sleep: {seconds: 10}
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -162,6 +169,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  annotations:
+    # Kong proxies to the Service address, so pod changes need no Kong reconfiguration.
+    ingress.kubernetes.io/service-upstream: "true"
   name: recording-service
   namespace: recording-staging
 spec:

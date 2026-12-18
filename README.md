@@ -898,6 +898,14 @@ against the public URL; set `ADMIN_BASE_URL` to an admin-api port-forward to inc
   - `ntfy-alertmanager` holds Alertmanager's write-only token.
   - `ntfy-server` holds the server config, with password hashes only.
   - Anonymous access is denied.
+- **Public route:** `https://ntfy.nahuatl-api.duckdns.org` (`ntfy-public.yaml`).
+  - HTTPS only, `GET` only, rate-limited, Let's Encrypt certificate.
+  - Only `/alerts/...`, `/heartbeat/...` and `/v1/health` are routed. Publishing is impossible from
+    outside; Alertmanager uses the internal Service.
+  - The certificate renews through a solver pod, which `acme-solver-from-kong` lets Kong reach
+    through the namespace's default-deny policy.
+- **Phone app:** add the server `https://ntfy.nahuatl-api.duckdns.org`, user `phone`, and subscribe
+  to `alerts` and `heartbeat`.
 - **Phone login:** read the password on rocky without echoing it anywhere else:
 
   ```sh

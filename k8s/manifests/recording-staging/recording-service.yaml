@@ -48,7 +48,7 @@ spec:
           # Until recording-service has a pipeline, the image is built from main and imported into K3s:
           #   ./gradlew bootJar && docker build -t recording-service:<short-sha> .
           #   docker save recording-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/recording-service:5ea3a02
+          image: docker.io/library/recording-service:bdf673a
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true
@@ -75,11 +75,6 @@ spec:
                   key: password
             - name: IDENTITY_JWKS_URI
               value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks
-            - name: RECORDING_FEED_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: recording-feed
-                  key: token
             - name: RECORDING_KAFKA_ENABLED
               value: "true"
             - name: RECORDING_KAFKA_BOOTSTRAP

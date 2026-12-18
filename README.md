@@ -575,12 +575,11 @@ References: [kube-prometheus-stack 96.2.2](https://github.com/prometheus-communi
 
 ## Events on Kafka (phase 3a and 3c)
 
-Wait until after the demo to deploy the Kafka-capable service images and the
-phase 3 wiring. Start with `IDENTITY_KAFKA_ENABLED=false`,
-`RECORDING_KAFKA_ENABLED=false`, and `REVIEW_SOURCE=feed`. The HTTP feed and its token remain in place.
+identity, recording and review exchange events through Kafka: recording publishes its outbox to
+`recording.contributions`, and review consumes it as group `review`. Kafka is review's only source:
+the HTTP feed (`/internal/v1/events` and the `recording-feed` token) was retired in phase 6a.
 
-On Rocky, with phase 2 Kafka running, provision the local copies of each
-Strimzi user's SCRAM password and the public cluster CA:
+On Rocky, with Kafka running, provision each Strimzi user's SCRAM password and the cluster CA:
 
 ```sh
 scripts/provision-kafka-client.sh identity-service
@@ -588,31 +587,15 @@ scripts/provision-kafka-client.sh recording-service
 scripts/provision-kafka-client.sh review-service
 ```
 
-Repeat provisioning and restart affected deployments when their credentials
-change. Before switching sources, check that both services are healthy and
-that review still reads the HTTP feed through the updated NetworkPolicies.
+Repeat provisioning and restart affected deployments when their credentials change. Unpublished
+outbox rows, if any:
 
-1. Set `RECORDING_KAFKA_ENABLED=true` on the recording Deployment. The relay
-   publishes historical outbox rows and new events to `recording.contributions`.
-2. Wait for the publisher backlog to reach zero and confirm history in Kafka
-   UI. The query below counts the remaining unpublished rows. The review
-   consumer group only starts advancing once review switches to Kafka.
+```sh
+sudo -n /usr/local/bin/k3s kubectl -n recording-staging exec postgres-0 -- \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM recording_service.outbox WHERE published_at IS NULL"'
+```
 
-   ```sh
-   sudo -n /usr/local/bin/k3s kubectl -n recording-staging exec postgres-0 -- \
-     sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM recording_service.outbox WHERE published_at IS NULL"'
-   ```
-
-3. Set `REVIEW_SOURCE=kafka` on the review Deployment. Confirm group `review`
-   catches up to zero lag, then send a contribution and verify it appears in
-   the specialist app. Existing projections deduplicate replay by event ID.
-4. Watch lag, failed batches, and projection freshness for a week before
-   removing the HTTP feed in a separate release.
-
-To roll back the consumer, set `REVIEW_SOURCE=feed` and wait for its rollout.
-The HTTP cursor resumes where it left off, and events already handled from
-Kafka are deduplicated. Leave the relay enabled if you want Kafka history to
-continue accumulating during rollback.
+Projections deduplicate replays by event ID, so resetting group `review` to an earlier offset is safe.
 
 ### Identity snapshots (phase 3c)
 

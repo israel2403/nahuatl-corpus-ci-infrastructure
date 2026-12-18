@@ -42,7 +42,7 @@ spec:
             runAsNonRoot: true
           containers:
           - name: publish
-            image: docker.io/library/publish-kaggle:fb9a79f
+            image: docker.io/library/publish-kaggle:763a6b6
             imagePullPolicy: Never
             envFrom:
             - configMapRef:

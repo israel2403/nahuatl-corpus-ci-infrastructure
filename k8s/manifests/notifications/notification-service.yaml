@@ -27,8 +27,8 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: notification-service
-          image: notification-service:e7b87b5
-          imagePullPolicy: Never
+          image: israelhf24/notification-service@sha256:6622af802127b39f5c6e9dc5143c039824ba29217fd3723a55546662d06b74b8
+          imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

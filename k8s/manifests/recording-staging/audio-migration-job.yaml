@@ -23,8 +23,9 @@ spec:
         seLinuxOptions: {level: "s0:c440,c821"}
       containers:
         - name: migrate
+          # The recording-service digest pinned in recording-service.yaml.
           image: REPLACE_WITH_IMAGE
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           args: [--audio-migration=to-s3]
           securityContext:
             readOnlyRootFilesystem: true

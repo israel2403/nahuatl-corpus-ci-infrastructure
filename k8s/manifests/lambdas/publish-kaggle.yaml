@@ -1,0 +1,149 @@
+# Phase 4 (runs on rocky, tier=apps: rocky2 is internal-only): uploads the newest complete corpus release (corpus-releases/{release}/ with its
+# manifest.json) to Kaggle as a new version of a PRIVATE dataset. Code and image: the lambdas
+# repository, publish_kaggle/. It does nothing when the manifest's entry count is unchanged.
+#
+# Secrets (never printed):
+#   s3-corpus-export  accessKey, secretKey   scripts/provision-publish-kaggle.sh copies it from storage
+#   kaggle-api        kaggle.json            nsecret inject KAGGLE_JSON (see README)
+# ConfigMap publish-kaggle: KAGGLE_DATASET (owner/slug), LICENSE, INCLUDE_DEMOGRAPHICS.
+#
+# Suspended until the Kaggle token exists; unsuspend with
+#   kubectl -n lambdas patch cronjob publish-kaggle -p '{"spec":{"suspend":false}}'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: publish-kaggle
+  namespace: lambdas
+spec:
+  suspend: true
+  schedule: 30 3 * * *
+  timeZone: America/Mexico_City
+  startingDeadlineSeconds: 21600
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels:
+            app: publish-kaggle
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            tier: apps
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            runAsNonRoot: true
+          containers:
+          - name: publish
+            image: docker.io/library/publish-kaggle:51eca40
+            imagePullPolicy: Never
+            envFrom:
+            - configMapRef:
+                name: publish-kaggle
+            env:
+            - {name: S3_ENDPOINT, value: http://seaweedfs-s3.storage.svc.cluster.local:8333}
+            - {name: BUCKET, value: corpus-releases}
+            - {name: HOME, value: /work}
+            - {name: KAGGLE_CONFIG_DIR, value: /var/run/kaggle}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: s3-corpus-export, key: accessKey}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: s3-corpus-export, key: secretKey}}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+            resources:
+              requests: {memory: 128Mi, cpu: 100m, ephemeral-storage: 1Gi}
+              limits: {memory: 512Mi, cpu: '1', ephemeral-storage: 6Gi}
+            volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: kaggle, mountPath: /var/run/kaggle, readOnly: true}
+          volumes:
+          - name: work
+            emptyDir: {sizeLimit: 5Gi}
+          - name: kaggle
+            secret:
+              secretName: kaggle-api
+              defaultMode: 0440
+              # Optional so a run with nothing to publish works before the token exists.
+              optional: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: publish-kaggle
+  namespace: lambdas
+data:
+  # Set the owner once the Kaggle account is chosen (advisor decision); the dataset stays private.
+  KAGGLE_DATASET: OWNER/nahuatl-spanish-speech-tepetl
+  LICENSE: CC-BY-NC-SA-4.0
+  INCLUDE_DEMOGRAPHICS: "false"
+---
+# Egress: DNS, the S3 gateway, and HTTPS to the internet. NetworkPolicy cannot name hosts, and
+# Kaggle uploads go to Google Cloud Storage signed URLs as well as www.kaggle.com, so the rule is
+# "443 outside the private ranges": nothing else in the cluster or the LAN is reachable.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: publish-kaggle
+  namespace: lambdas
+spec:
+  podSelector:
+    matchLabels: {app: publish-kaggle}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {k8s-app: kube-dns}
+    ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: storage}
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: seaweedfs
+          app.kubernetes.io/component: filer
+    ports:
+    - {port: 8333, protocol: TCP}
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+    ports:
+    - {port: 443, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: filer-s3-from-publish-kaggle
+  namespace: storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: seaweedfs
+      app.kubernetes.io/component: filer
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: lambdas}
+      podSelector:
+        matchLabels: {app: publish-kaggle}
+    ports:
+    - {port: 8333, protocol: TCP}

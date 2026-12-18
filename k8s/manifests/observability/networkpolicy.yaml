@@ -56,9 +56,11 @@ spec:
         - key: app.kubernetes.io/instance
           operator: In
           values:
-          - fluent-bit
           - opensearch-dashboards
           - observability-setup
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: logs-to-opensearch
     ports:
     - port: 9200
       protocol: TCP
@@ -84,8 +86,10 @@ spec:
         - key: app.kubernetes.io/instance
           operator: In
           values:
-          - fluent-bit
           - grafana
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: logs-to-loki
     ports:
     - port: 3100
       protocol: TCP
@@ -131,25 +135,16 @@ spec:
   policyTypes:
   - Egress
   egress:
+  # Phase 7a: logs go to Kafka (logs.raw) only; the forwarders write the stores.
   - to:
-    - podSelector:
-        matchExpressions:
-        - key: app.kubernetes.io/instance
-          operator: In
-          values:
-          - opensearch
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kafka
+      podSelector:
+        matchLabels:
+          strimzi.io/name: platform-kafka
     ports:
-    - port: 9200
-      protocol: TCP
-  - to:
-    - podSelector:
-        matchExpressions:
-        - key: app.kubernetes.io/instance
-          operator: In
-          values:
-          - loki
-    ports:
-    - port: 3100
+    - port: 9094
       protocol: TCP
   - to:
     - ipBlock:
@@ -250,4 +245,72 @@ spec:
           - opensearch-dashboards
     ports:
     - port: 5601
+      protocol: TCP
+---
+# Phase 7a: read logs.raw, write loki.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: logs-to-loki-egress
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: logs-to-loki
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kafka
+      podSelector:
+        matchLabels:
+          strimzi.io/name: platform-kafka
+    ports:
+    - port: 9094
+      protocol: TCP
+  - to:
+    - podSelector:
+        matchExpressions:
+        - key: app.kubernetes.io/instance
+          operator: In
+          values:
+          - loki
+    ports:
+    - port: 3100
+      protocol: TCP
+---
+# Phase 7a: read logs.raw, write opensearch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: logs-to-opensearch-egress
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: logs-to-opensearch
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kafka
+      podSelector:
+        matchLabels:
+          strimzi.io/name: platform-kafka
+    ports:
+    - port: 9094
+      protocol: TCP
+  - to:
+    - podSelector:
+        matchExpressions:
+        - key: app.kubernetes.io/instance
+          operator: In
+          values:
+          - opensearch
+    ports:
+    - port: 9200
       protocol: TCP

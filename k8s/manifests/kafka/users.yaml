@@ -168,3 +168,51 @@ spec:
       # Idempotent producer.
       - resource: {type: cluster}
         operations: [IdempotentWrite]
+---
+# Phase 7a: Fluent Bit only writes logs.raw. The log users log in with client certificates (listener mtls, 9094).
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: fluent-bit-logs
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: tls}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: logs.raw, patternType: literal}
+        operations: [Write, Describe]
+---
+# Phase 7a: each log store reads logs.raw with its own consumer group (same name as the user).
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: logs-to-loki
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: tls}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: logs.raw, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: logs-to-loki, patternType: literal}
+        operations: [Read]
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: logs-to-opensearch
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: tls}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: logs.raw, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: logs-to-opensearch, patternType: literal}
+        operations: [Read]

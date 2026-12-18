@@ -6,9 +6,6 @@ resources:
   requests: {cpu: 50m, memory: 64Mi}
   limits: {cpu: 500m, memory: 128Mi}
 env:
-  - name: LOG_WRITER_PASSWORD
-    valueFrom:
-      secretKeyRef: {name: observability-fluent-bit-writer, key: password}
   - name: NODE_NAME
     valueFrom:
       fieldRef: {fieldPath: spec.nodeName}
@@ -24,10 +21,11 @@ securityContext:
   seLinuxOptions: {type: spc_t}
 hotReload: {enabled: false}
 extraVolumes:
-  - name: log-ca
-    secret: {secretName: observability-opensearch-ca}
+  # Phase 7a: Fluent Bit writes Kafka only (user fluent-bit-logs, client certificate); the forwarders write the stores.
+  - name: kafka-client
+    secret: {secretName: kafka-fluent-bit-logs, defaultMode: 0400}
 extraVolumeMounts:
-  - {name: log-ca, mountPath: /etc/log-ca, readOnly: true}
+  - {name: kafka-client, mountPath: /etc/kafka-client, readOnly: true}
 luaScripts:
   classify.lua: |
     function classify(tag, timestamp, record)
@@ -76,26 +74,17 @@ config:
         call classify
   outputs: |
     [OUTPUT]
-        Name opensearch
+        Name kafka
         Match kube.*
-        Host opensearch
-        Port 9200
-        TLS On
-        TLS.Verify On
-        TLS.Verify_Hostname On
-        TLS.CA_File /etc/log-ca/ca.crt
-        HTTP_User fluent_bit
-        HTTP_Passwd ${LOG_WRITER_PASSWORD}
-        Logstash_Format On
-        Logstash_Prefix logs
-        Suppress_Type_Name On
-        Generate_ID On
-        # Label keys such as app and app.kubernetes.io/name clash as text vs object without this.
-        Replace_Dots On
-    [OUTPUT]
-        Name loki
-        Match kube.*
-        Host loki
-        Port 3100
-        Labels namespace=$namespace,app=$service,node=$node
-        Auto_Kubernetes_Labels Off
+        Brokers platform-kafka-bootstrap.kafka.svc:9094
+        Topics logs.raw
+        Format json
+        Timestamp_Key @timestamp
+        Timestamp_Format iso8601
+        rdkafka.security.protocol SSL
+        rdkafka.ssl.ca.location /etc/kafka-client/ca.crt
+        rdkafka.ssl.certificate.location /etc/kafka-client/user.crt
+        rdkafka.ssl.key.location /etc/kafka-client/user.key
+        rdkafka.compression.codec lz4
+        rdkafka.request.required.acks -1
+        rdkafka.queue.buffering.max.ms 500

@@ -14,8 +14,9 @@ metadata:
   namespace: observability
 spec:
   hard:
-    limits.memory: 4Gi
-    requests.memory: 2Gi
+    # +512Mi limits and +256Mi requests for the phase 7a log forwarders (2 x 256Mi / 64Mi).
+    limits.memory: 4608Mi
+    requests.memory: 2304Mi
     pods: "10"
     persistentvolumeclaims: "4"
 ---

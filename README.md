@@ -821,10 +821,10 @@ Setup:
    `docker build -t publish-kaggle:<sha> publish_kaggle && docker save publish-kaggle:<sha> | ssh rocky 'sudo k3s ctr images import -'`,
    then set the tag in `k8s/manifests/lambdas/publish-kaggle.yaml`.
 2. `scripts/provision-publish-kaggle.sh` copies the `corpus-export` S3 identity into `lambdas`.
-3. The Kaggle token: on kaggle.com, Settings, API, "Create New Token", downloads `kaggle.json`. In
-   the secrets pane on rocky:
-   `~/.local/bin/nsecret add KAGGLE_JSON` (paste the file's contents at the hidden prompt), then
-   `~/.local/bin/nsecret inject KAGGLE_JSON --k8s-secret lambdas/kaggle-api --key kaggle.json`.
+3. The Kaggle token: on kaggle.com, Settings, API Tokens, "Generate" a named token (not the legacy
+   key). In the secrets pane:
+   `ssh -t rocky '~/.local/bin/nsecret add KAGGLE_API_TOKEN && ~/.local/bin/nsecret inject KAGGLE_API_TOKEN --k8s-secret lambdas/kaggle-api --key token'`.
+   Revoke it on the same page if it leaks.
 4. Set `KAGGLE_DATASET` (`owner/nahuatl-spanish-speech-tepetl`) in the ConfigMap, apply, and
    unsuspend: `kubectl -n lambdas patch cronjob publish-kaggle -p '{"spec":{"suspend":false}}'`.
 

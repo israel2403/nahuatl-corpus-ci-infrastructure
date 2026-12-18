@@ -4,18 +4,16 @@
 #
 # Secrets (never printed):
 #   s3-corpus-export  accessKey, secretKey   scripts/provision-publish-kaggle.sh copies it from storage
-#   kaggle-api        kaggle.json            nsecret inject KAGGLE_JSON (see README)
+#   kaggle-api        token                  nsecret inject KAGGLE_API_TOKEN (see README)
 # ConfigMap publish-kaggle: KAGGLE_DATASET (owner/slug), LICENSE, INCLUDE_DEMOGRAPHICS.
 #
-# Suspended until the Kaggle token exists; unsuspend with
-#   kubectl -n lambdas patch cronjob publish-kaggle -p '{"spec":{"suspend":false}}'
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: publish-kaggle
   namespace: lambdas
 spec:
-  suspend: true
+  suspend: false
   schedule: 30 3 * * *
   timeZone: America/Mexico_City
   startingDeadlineSeconds: 21600
@@ -44,7 +42,7 @@ spec:
             runAsNonRoot: true
           containers:
           - name: publish
-            image: docker.io/library/publish-kaggle:51eca40
+            image: docker.io/library/publish-kaggle:fb9a79f
             imagePullPolicy: Never
             envFrom:
             - configMapRef:
@@ -85,8 +83,8 @@ metadata:
   name: publish-kaggle
   namespace: lambdas
 data:
-  # Set the owner once the Kaggle account is chosen (advisor decision); the dataset stays private.
-  KAGGLE_DATASET: OWNER/nahuatl-spanish-speech-tepetl
+  # Private preview under the owner's account; the advisor may choose another owner before it goes public.
+  KAGGLE_DATASET: israelhuertaf/nahuatl-spanish-speech-tepetl
   LICENSE: CC-BY-NC-SA-4.0
   INCLUDE_DEMOGRAPHICS: "false"
 ---

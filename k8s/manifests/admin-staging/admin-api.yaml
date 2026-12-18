@@ -20,10 +20,11 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 45
       containers:
         - name: admin-api
           # Promoted by Jenkins (staging/admin-api-promote) by digest.
-          image: israelhf24/admin-api@sha256:fb077c1432794f8db45f01d63a91d13fdc383c8c00652cce9d7dab56576e60da
+          image: israelhf24/admin-api@sha256:d63f9dcba034f65888e8bfcc6572702b955449382c8314192f7abd7e59640ac9
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
@@ -52,6 +53,10 @@ spec:
             - {name: IDENTITY_URL, value: http://identity-service.identity-staging.svc.cluster.local}
           ports:
             - {name: http, containerPort: 3000}
+          lifecycle:
+            # Let Kong and the Service stop routing here before shutdown starts.
+            preStop:
+              sleep: {seconds: 10}
           readinessProbe:
             httpGet: {path: /api/v1/admin/health, port: http}
             periodSeconds: 10
@@ -72,7 +77,11 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: admin-api, namespace: admin-staging}
+metadata:
+  name: admin-api
+  namespace: admin-staging
+  annotations:
+    ingress.kubernetes.io/service-upstream: "true"
 spec:
   selector: {app: admin-api}
   ports:

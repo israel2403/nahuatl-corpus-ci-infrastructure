@@ -76,7 +76,11 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: ntfy, namespace: monitoring}
+metadata:
+  name: ntfy
+  namespace: monitoring
+  annotations:
+    ingress.kubernetes.io/service-upstream: "true"
 spec:
   selector: {app: ntfy}
   ports:

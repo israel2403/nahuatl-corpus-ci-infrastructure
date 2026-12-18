@@ -19,6 +19,7 @@ spec:
         runAsUser: 101
         runAsGroup: 101
         seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 45
       containers:
         - name: admin-web
           # Promoted by Jenkins (staging/admin-web-promote) by digest.
@@ -34,6 +35,10 @@ spec:
             - {name: IDENTITY_UPSTREAM, value: "http://identity-service.identity-staging.svc.cluster.local"}
           ports:
             - {name: http, containerPort: 8080}
+          lifecycle:
+            # Let Kong and the Service stop routing here before shutdown starts.
+            preStop:
+              sleep: {seconds: 10}
           readinessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 10
@@ -54,7 +59,11 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: admin-web, namespace: admin-staging}
+metadata:
+  name: admin-web
+  namespace: admin-staging
+  annotations:
+    ingress.kubernetes.io/service-upstream: "true"
 spec:
   selector: {app: admin-web}
   ports:

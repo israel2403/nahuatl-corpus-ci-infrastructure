@@ -798,6 +798,36 @@ database, namespace, and 10 GiB PVC. Kong serves `/api/v1/notifications` and
    phone shows a notification, and tapping it opens the inbox. A correction
    request can test immediate delivery outside reminder hours.
 
+## Kaggle dataset (publish-kaggle)
+
+Nightly at 03:30 (America/Mexico_City) the `publish-kaggle` CronJob in `lambdas` uploads the newest
+complete corpus release (`corpus-releases/{release}/` with its `manifest.json`) as a new version of a
+**private** Kaggle dataset. Code and image: the lambdas repository, `publish_kaggle/`. It runs on rocky
+(`tier=apps`), because rocky2 is internal-only.
+
+- It does nothing when the release and file count equal `corpus-releases/kaggle/state.json`. That
+  file is written only after Kaggle accepts an upload.
+- A privacy gate checks every file before upload. Sex and age group are left out unless
+  `INCLUDE_DEMOGRAPHICS` is `true` in ConfigMap `publish-kaggle`. That waits on the advisor, like
+  the licence, the consent wording and the owning account.
+- Network: DNS, the S3 gateway, and HTTPS outside the private ranges (NetworkPolicy cannot name
+  hosts, and uploads also go to Google Cloud Storage).
+- Alerts: `KagglePublishFailed` and `KagglePublishStale` (no successful run in 48 h). Both are
+  silent while the CronJob is suspended.
+
+Setup:
+
+1. Build and import the image (no registry):
+   `docker build -t publish-kaggle:<sha> publish_kaggle && docker save publish-kaggle:<sha> | ssh rocky 'sudo k3s ctr images import -'`,
+   then set the tag in `k8s/manifests/lambdas/publish-kaggle.yaml`.
+2. `scripts/provision-publish-kaggle.sh` copies the `corpus-export` S3 identity into `lambdas`.
+3. The Kaggle token: on kaggle.com, Settings, API, "Create New Token", downloads `kaggle.json`. In
+   the secrets pane on rocky:
+   `~/.local/bin/nsecret add KAGGLE_JSON` (paste the file's contents at the hidden prompt), then
+   `~/.local/bin/nsecret inject KAGGLE_JSON --k8s-secret lambdas/kaggle-api --key kaggle.json`.
+4. Set `KAGGLE_DATASET` (`owner/nahuatl-spanish-speech-tepetl`) in the ConfigMap, apply, and
+   unsuspend: `kubectl -n lambdas patch cronjob publish-kaggle -p '{"spec":{"suspend":false}}'`.
+
 ## Admin web (admin-staging)
 
 The corpus administration console: [admin-web](https://github.com/israel2403/admin-web)

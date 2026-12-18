@@ -69,6 +69,22 @@ spec:
             (kube_cronjob_status_last_successful_time{namespace="drills", cronjob="restore-drill"} + 6 * 3600)
           labels: {severity: warning}
           annotations: {summary: "The last restore drill failed: a backup could not be restored or its counts differ"}
+        - alert: KagglePublishFailed
+          # Scheduled but not successful 3 h later: the upload or the privacy gate failed.
+          expr: |
+            (kube_cronjob_status_last_schedule_time{namespace="lambdas", cronjob="publish-kaggle"}
+              > on (namespace, cronjob)
+            (kube_cronjob_status_last_successful_time{namespace="lambdas", cronjob="publish-kaggle"} + 3 * 3600))
+            and on (namespace, cronjob) kube_cronjob_spec_suspend{namespace="lambdas", cronjob="publish-kaggle"} == 0
+          labels: {severity: warning}
+          annotations: {summary: "The last Kaggle publish failed (see the publish-kaggle Job logs)"}
+        - alert: KagglePublishStale
+          # A successful run is also an unchanged-release no-op, so this means the job is not running.
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="lambdas", cronjob="publish-kaggle"} > 48 * 3600)
+            and on (namespace, cronjob) kube_cronjob_spec_suspend{namespace="lambdas", cronjob="publish-kaggle"} == 0
+          labels: {severity: warning}
+          annotations: {summary: "No successful Kaggle publish run in 48 h"}
         - alert: JsonApiContractBroken
           expr: |
             kube_cronjob_status_last_schedule_time{namespace="drills", cronjob="jsonapi-contract"}

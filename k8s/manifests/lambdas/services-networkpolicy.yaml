@@ -17,6 +17,9 @@ spec:
       ports:
         - {port: 8080, protocol: TCP}
 ---
+# identity runs on rocky, not rocky2. Podman (netavark) masquerades everything leaving 10.88.0.0/16,
+# so across nodes the Lambdas arrive from rocky2's flannel address. Only that /32, only 8080; the
+# Lambdas only sign in here, which identity already offers publicly through Kong.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: identity-service-from-lambdas, namespace: identity-staging}
@@ -26,7 +29,7 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - ipBlock: {cidr: 10.88.0.0/16}
+        - ipBlock: {cidr: 10.42.1.0/32}
       ports:
         - {port: 8080, protocol: TCP}
 ---

@@ -42,5 +42,14 @@ if [[ $mode == install ]]; then
     kubectl delete job observability-setup --ignore-not-found
     kubectl apply -f k8s/manifests/observability/setup-job.yaml
     kubectl wait --for=condition=complete job/observability-setup --timeout=5m
+    # Phase 7a: Fluent Bit writes Kafka topic logs.raw; the forwarders write OpenSearch and Loki.
+    # Needs the Kafka cluster, topic and users from k8s/manifests/kafka (scripts/install-kafka.sh).
+    for user in fluent-bit-logs logs-to-loki logs-to-opensearch; do
+        scripts/provision-kafka-client.sh "$user"
+    done
+    kubectl apply -f k8s/manifests/observability/logs-forwarders.yaml
+    for forwarder in logs-to-loki logs-to-opensearch; do
+        kubectl rollout status "deployment/$forwarder" --timeout=5m
+    done
 fi
 deploy fluent-bit fluent/fluent-bit 0.59.0

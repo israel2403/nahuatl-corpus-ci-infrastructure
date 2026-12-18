@@ -6,7 +6,7 @@ spec:
       valueFrom:
         configMapKeyRef: {name: platform-kafka-jmx, key: kafka.yml}
   kafkaExporter:
-    groupRegex: "^(review|corpus|goals|notifier)$"
+    groupRegex: "^(review|corpus|goals|notifier|logs-to-loki|logs-to-opensearch)$"
     topicRegex: ".*"
     resources:
       requests: {cpu: 20m, memory: 32Mi}

@@ -107,3 +107,18 @@ spec:
   replicas: 1
   config:
     cleanup.policy: compact
+---
+# Container logs from Fluent Bit (phase 7a). Kafka is the buffer between the nodes and the log
+# stores: each store reads with its own consumer group and catches up after an outage.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: logs.raw
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    retention.ms: 86400000
+    compression.type: lz4

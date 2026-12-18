@@ -43,6 +43,13 @@ spec:
         type: internal
         tls: true
         authentication: {type: scram-sha-512}
+      # Phase 7a: client-certificate login for librdkafka clients (Fluent Bit, Vector). librdkafka's
+      # SCRAM-SHA-512 proof is rejected by this broker (Kafka 4.3 on a FIPS host); Java clients use 9093.
+      - name: mtls
+        port: 9094
+        type: internal
+        tls: true
+        authentication: {type: tls}
     authorization: {type: simple}
     config:
       # Staging only. A single replica cannot tolerate broker or disk loss.

@@ -222,6 +222,40 @@ Run `scripts/uninstall-observability.sh` on Rocky to remove the workloads and th
 manifests. It keeps the namespace, quota, and credential Secrets. It asks separately
 whether to delete the data PVCs.
 
+### Logs through Kafka (phase 7a)
+
+Fluent Bit no longer writes the stores. It sends every line to the Kafka topic
+`logs.raw` (6 partitions, 24 h retention, lz4), and two Vector 0.64 Deployments on
+Rocky read it, each with its own consumer group:
+
+| Deployment | Kafka user and group | Writes |
+|---|---|---|
+| `logs-to-loki` | `logs-to-loki` | Loki, labels `namespace`, `app`, `node` |
+| `logs-to-opensearch` | `logs-to-opensearch` | OpenSearch `logs-%Y.%m.%d` as `fluent_bit` |
+
+If a store is down, its forwarder stops committing offsets and its lines wait in
+Kafka for up to 24 hours. The other store is not affected. Both forwarders use
+end-to-end acknowledgements. Each OpenSearch `_id` is a hash of the line, so a replay
+does not duplicate documents. To replay a store, stop its forwarder, reset its group
+to the earliest offset of `logs.raw`, and start it again.
+
+The three log users log in with client certificates on the `mtls` listener (TCP
+9094). librdkafka, the Kafka client in Fluent Bit and Vector, fails SCRAM-SHA-512
+against this broker. Strimzi issues and renews the certificates.
+`scripts/provision-kafka-client.sh` copies them into `kafka-<user>` Secrets in
+`observability`. Copy them again after Strimzi renews a certificate. Only those three
+pods may reach 9094, and they cannot reach 9093.
+
+The OpenSearch forwarder reads its password from a mounted file through Vector's
+`directory` secrets backend. OpenSearch rejected the same password when Vector read it
+from an environment variable. MongoDB's `attr.error` is indexed as text under
+`event.attr.error_text`, because its type used to change from one daily index to the
+next.
+
+The observability installer copies the certificates and starts the forwarders before
+Fluent Bit, so the Kafka cluster, topic and users must exist first. The consumer
+groups are exported as `kafka_consumergroup_lag{consumergroup=~"logs-to-.*"}`.
+
 ### Structured logs and request IDs (phase 1b)
 
 Apply the phase 1b service, Kong and Fluent Bit changes after the **16 December
@@ -243,8 +277,9 @@ manifests and their plugins, and upgrade Fluent Bit with
 ## Kafka (phase 2)
 
 Rocky2 runs Strimzi 1.3.1, a single Kafka 4.3.2 KRaft broker/controller with a
-20 GiB `local-path` volume, and Kafbat UI v1.5.1. The only client listener uses
-TLS and SCRAM-SHA-512 on TCP 9093. Strimzi creates the topic ACLs and user Secrets
+20 GiB `local-path` volume, and Kafbat UI v1.5.1. Services use the TLS and
+SCRAM-SHA-512 listener on TCP 9093. The log pipeline uses TLS with client certificates on
+TCP 9094 (see *Logs through Kafka*). Strimzi creates the topic ACLs and user Secrets
 in `kafka`. Application integration and Secret distribution start in phase 3.
 
 On Rocky, with the `kafka` namespace and its quota already present, run:

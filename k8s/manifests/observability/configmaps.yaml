@@ -162,6 +162,11 @@ data:
         ready(search, "/_cluster/health?wait_for_status=yellow&timeout=5s")
         ready(dashboards, "/api/status")
         request(search, "/_index_template/observability-logs", "PUT", (assets / "template.json").read_bytes())
+        # One node: index-management indices must not ask for replicas, or the cluster stays yellow.
+        request(search, "/_cluster/settings", "PUT",
+                b'{"persistent":{"plugins.index_state_management.history.number_of_replicas":0}}')
+        if request(search, "/_cat/indices/.opendistro-ism-*?format=json", missing=True):
+            request(search, "/.opendistro-ism-*/_settings", "PUT", b'{"index":{"number_of_replicas":0}}')
         path = "/_plugins/_ism/policies/observability-logs"
         current = request(search, path, missing=True)
         if current is not None:
@@ -212,6 +217,18 @@ data:
             },
             "node": {
               "type": "keyword"
+            },
+            "event": {
+              "properties": {
+                "attr": {
+                  "properties": {
+                    "error_text": {
+                      "type": "text",
+                      "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}
+                    }
+                  }
+                }
+              }
             }
           }
         }

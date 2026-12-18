@@ -1,0 +1,81 @@
+# Public route for the ntfy phone app: https://ntfy.nahuatl-api.duckdns.org
+# Only what a subscriber needs is routed: GET on the two topics (JSON stream, WebSocket, SSE,
+# poll and the app's credential check under /<topic>/...) and the health check. Publishing stays
+# internal (Alertmanager talks to the Service directly), ntfy denies anonymous access, and the
+# phone account can only read.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: ntfy-rate-limit, namespace: monitoring}
+plugin: rate-limiting
+config:
+  minute: 120  # the app reconnects and polls; a password guesser needs far more
+  policy: local
+  limit_by: ip
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ntfy
+  namespace: monitoring
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    konghq.com/protocols: https
+    konghq.com/https-redirect-status-code: "301"
+    konghq.com/methods: GET
+    konghq.com/plugins: ntfy-rate-limit
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  tls:
+    - hosts: [ntfy.nahuatl-api.duckdns.org]
+      secretName: ntfy-tls
+  rules:
+    - host: ntfy.nahuatl-api.duckdns.org
+      http:
+        paths:
+          - path: /alerts
+            pathType: Prefix
+            backend:
+              service: {name: ntfy, port: {number: 80}}
+          - path: /heartbeat
+            pathType: Prefix
+            backend:
+              service: {name: ntfy, port: {number: 80}}
+          - path: /v1/health
+            pathType: Exact
+            backend:
+              service: {name: ntfy, port: {number: 80}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ntfy-from-kong, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app: ntfy}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kong}
+          podSelector:
+            matchLabels: {app: staging-kong-gateway}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+# Let's Encrypt HTTP-01: cert-manager starts a short-lived solver pod in this namespace for every
+# issue and renewal of ntfy-tls, and Kong must reach it through the default-deny policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: acme-solver-from-kong, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {acme.cert-manager.io/http01-solver: "true"}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kong}
+          podSelector:
+            matchLabels: {app: staging-kong-gateway}
+      ports:
+        - {port: 8089, protocol: TCP}

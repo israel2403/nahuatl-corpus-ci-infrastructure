@@ -43,8 +43,11 @@ unset alertmanager_password
     printf 'Could not generate ntfy credentials.\n' >&2; exit 1; }
 
 cat > "$scratch/server.yml" <<EOF
+base-url: https://ntfy.nahuatl-api.duckdns.org
 listen-http: ":8080"
-behind-proxy: false
+# Phones come through Kong (k8s/manifests/monitoring/ntfy-public.yaml): rate limits use the
+# client address Kong appends to X-Forwarded-For.
+behind-proxy: true
 cache-file: /var/lib/ntfy/cache.db
 cache-duration: 72h
 auth-file: /var/lib/ntfy/user.db

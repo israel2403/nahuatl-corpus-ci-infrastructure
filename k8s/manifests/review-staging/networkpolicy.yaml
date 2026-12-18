@@ -77,16 +77,6 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: recording-staging
-          podSelector:
-            matchLabels:
-              app: recording-service
-      ports:
-        - {protocol: TCP, port: 80}
-        - {protocol: TCP, port: 8080}
-    - to:
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: kafka
           podSelector:
             matchLabels:

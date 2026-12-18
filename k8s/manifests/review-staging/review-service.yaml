@@ -26,7 +26,7 @@ spec:
           # Built from main and imported into K3s, like recording-service:
           #   ./gradlew bootJar && docker build -t review-service:<short-sha> .
           #   docker save review-service:<short-sha> | ssh rocky sudo k3s ctr images import -
-          image: docker.io/library/review-service:a00ecd1
+          image: docker.io/library/review-service:23e83b8
           imagePullPolicy: Never
           securityContext:
             readOnlyRootFilesystem: true
@@ -53,15 +53,6 @@ spec:
                   key: password
             - name: IDENTITY_JWKS_URI
               value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks
-            - name: RECORDING_FEED_URL
-              value: http://recording-service.recording-staging.svc.cluster.local
-            - name: RECORDING_FEED_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: recording-feed
-                  key: token
-            - name: REVIEW_SOURCE
-              value: "kafka"
             - name: REVIEW_KAFKA_BOOTSTRAP
               value: platform-kafka-bootstrap.kafka.svc:9093
             - name: REVIEW_KAFKA_USERNAME

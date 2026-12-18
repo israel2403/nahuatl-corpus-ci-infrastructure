@@ -150,6 +150,9 @@ kubectl -n recording-staging create job --from=cronjob/postgres-backup backup-ma
 ls -l /home/k3s-backups/recording-staging/
 ```
 
+Losing rocky2 (where corpus, goals, notifications, Kafka and S3 live) is covered in
+[RUNBOOK-ROCKY2.md](RUNBOOK-ROCKY2.md).
+
 Restore into the running database (stop the service first so nothing writes meanwhile):
 
 ```sh

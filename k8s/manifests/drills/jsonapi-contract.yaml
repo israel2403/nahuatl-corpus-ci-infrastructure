@@ -96,9 +96,9 @@ data:
           application/vnd.api+json*)
             case "$mode:$status" in
               normal:2??)
-                if document data && { [ "$service" != admin ] || [ "$path" != /api/v1/variants ] || [ "$status" = 200 ]; }; then ok=1; reason=data; fi;;
+                if document data && { [ "$service" != admin ] || [ "$path" != /api/v1/admin/health ] || [ "$status" = 200 ]; }; then ok=1; reason=data; fi;;
               normal:4??|normal:5??)
-                if document errors && { [ "$service" != admin ] || [ "$path" != /api/v1/variants ]; }; then ok=1; reason=errors; fi;;
+                if document errors && { [ "$service" != admin ] || [ "$path" != /api/v1/admin/health ]; }; then ok=1; reason=errors; fi;;
               media:415|media:401|media:404|media:405|accept:406|accept:401|accept:405)
                 if document errors; then ok=1; reason="error-$status"; fi;;
             esac;;
@@ -127,11 +127,12 @@ data:
     notification /api/v1/notifications
     notification /api/v1/notification-preferences
     notification /api/v1/devices/current
-    admin /api/v1/variants
-    admin /api/v1/categories
-    admin /api/v1/specialists
-    admin /api/v1/contributors
-    admin /api/v1/analytics/summary
+    admin /api/v1/admin/health
+    admin /api/v1/admin/variants
+    admin /api/v1/admin/categories
+    admin /api/v1/admin/specialists
+    admin /api/v1/admin/contributors
+    admin /api/v1/admin/analytics/summary
     ROUTES
     printf 'Summary: %s PASS, %s FAIL\n' "$passed" "$failed"
     [ "$failed" -eq 0 ]

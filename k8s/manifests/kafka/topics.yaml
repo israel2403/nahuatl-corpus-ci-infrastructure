@@ -93,3 +93,17 @@ spec:
   replicas: 1
   config:
     retention.ms: 86400000
+---
+# Who reviews whom: key contributorId, latest value wins (specialistId or null). Written by
+# admin-api's outbox relay, read by review-service.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: admin.assignments
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    cleanup.policy: compact

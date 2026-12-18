@@ -1,0 +1,16 @@
+# PostgreSQL for admin-api. Kept out of admin-staging, which enforces Pod Security "restricted":
+# the nightly backup writes a hostPath copy like every other database, and restricted forbids that.
+apiVersion: v1
+kind: Namespace
+metadata: {name: admin-db}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: memory-ceiling, namespace: admin-db}
+spec:
+  hard:
+    limits.memory: 768Mi
+    requests.memory: 384Mi
+    pods: "4"
+    persistentvolumeclaims: "1"
+    requests.storage: 10Gi

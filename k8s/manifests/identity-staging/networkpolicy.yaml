@@ -200,3 +200,22 @@ spec:
             matchLabels: {app: notification-service}
       ports:
         - {port: 8080, protocol: TCP}
+---
+# admin-api reads the JWKS and forwards registrations made by an ADMIN; admin-web's nginx forwards
+# sign-in, refresh and sign-out when the console is used through a port-forward.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: identity-service-from-admin, namespace: identity-staging}
+spec:
+  podSelector:
+    matchLabels: {app: identity-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: admin-staging}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [admin-api, admin-web]}
+      ports:
+        - {port: 8080, protocol: TCP}

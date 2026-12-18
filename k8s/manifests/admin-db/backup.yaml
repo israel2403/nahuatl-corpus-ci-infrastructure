@@ -1,0 +1,134 @@
+# Nightly pg_dump of the admin database. The database runs on rocky2; the job runs on rocky
+# (tier=apps) so the copy lives on the other machine, in /home/k3s-backups/admin-db, keeping 7 days.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: admin-db
+spec:
+  schedule: "0 3 * * *"
+  timeZone: America/Mexico_City
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: Never
+          nodeSelector: {tier: apps}
+          automountServiceAccountToken: false
+          containers:
+            - name: pg-dump
+              image: postgres:17-alpine
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGDATABASE
+                  value: admin
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: admin-db
+                      key: username
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: admin-db
+                      key: password
+              command:
+                - sh
+                - -ec
+                - |
+                  # Dumps hold emails and password hashes: readable by root only.
+                  umask 077
+                  chmod 700 /backup
+                  # A new pod's IP takes a few seconds to be admitted by the NetworkPolicy.
+                  tries=0
+                  until pg_isready -q; do
+                    tries=$((tries + 1)); [ "$tries" -lt 30 ] || { echo "postgres not reachable"; exit 1; }
+                    sleep 2
+                  done
+                  stamp=$(date +%Y%m%d-%H%M)
+                  export DUMP="/backup/.$PGDATABASE-$stamp.dump"
+                  export COUNTS="/backup/.$PGDATABASE-$stamp.counts.json"
+                  trap 'rm -f "$DUMP" "$COUNTS"' EXIT
+                  psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
+                  BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                  SELECT pg_export_snapshot() AS snap \gset
+                  \setenv PGSNAP :snap
+                  \getenv counts COUNTS
+                  \o :counts
+                  SELECT coalesce(json_object_agg(n.nspname || '.' || c.relname,
+                    ((xpath('/table/row/count/text()', query_to_xml(
+                      format('SELECT count(*) FROM %I.%I', n.nspname, c.relname),
+                      false, false, '')))[1]::text)::bigint), '{}'::json)
+                  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                    AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%';
+                  \o
+                  \! pg_dump -Fc --snapshot="$PGSNAP" -f "$DUMP" "$PGDATABASE" || rm -f "$DUMP"
+                  COMMIT;
+                  SQL
+                  test -s "$DUMP"
+                  test -s "$COUNTS"
+                  pg_restore --list "$DUMP" > /dev/null
+                  mv "$DUMP" "/backup/$PGDATABASE-$stamp.dump"
+                  mv "$COUNTS" "/backup/$PGDATABASE-$stamp.counts.json"
+                  find /backup \( -name "$PGDATABASE-*.dump" -o -name "$PGDATABASE-*.counts.json" \) -mtime +7 -delete
+                  ls -l /backup
+              resources:
+                requests:
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              hostPath:
+                path: /home/k3s-backups/admin-db
+                type: DirectoryOrCreate
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: postgres-from-backup, namespace: admin-db}
+spec:
+  podSelector:
+    matchLabels: {app: postgres}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: postgres-backup}
+      ports:
+        - {port: 5432, protocol: TCP}
+---
+# The namespace denies all traffic by default: the backup job may reach only DNS and its database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: backup-egress, namespace: admin-db}
+spec:
+  podSelector:
+    matchLabels: {app: postgres-backup}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: postgres}
+      ports:
+        - {port: 5432, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}

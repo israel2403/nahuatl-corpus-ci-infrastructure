@@ -112,6 +112,10 @@ spec:
           podSelector:
             matchLabels: {app: goals-service}
         - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: admin-staging}
+          podSelector:
+            matchLabels: {app: admin-api}
+        - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: notifications}
           podSelector:
             matchLabels: {app: notification-service}

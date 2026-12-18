@@ -1,0 +1,338 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: drill-scripts
+  namespace: drills
+data:
+  stage.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    export LC_ALL=C
+    mkdir -p /work/pg /work/mongo /work/s3
+    : > /work/missing
+    stage_pair() {
+      source=$1 pattern=$2 suffix=$3 target=$4
+      mkdir -p "$target"
+      latest=
+      for file in "$source"/$pattern; do
+        [ -f "$file" ] || continue
+        counts="${file%$suffix}.counts.json"
+        [ -f "$counts" ] || continue
+        latest=$file
+      done
+      if [ -z "$latest" ]; then
+        printf '%s\n' "$target" >> /work/missing
+        return
+      fi
+      cp "$latest" "$target/backup$suffix"
+      cp "${latest%$suffix}.counts.json" "$target/counts.json"
+    }
+    for db in identity recording review goals notifications; do
+      case "$db" in identity|recording|review) dir="$db-staging";; *) dir=$db;; esac
+      stage_pair "/backups/$dir" "$db-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9].dump" .dump "/work/pg/$db"
+    done
+    stage_pair /backups/corpus 'corpus-*.archive.gz' .archive.gz /work/mongo
+    for bucket in recordings cleaned corpus-releases; do
+      target="/work/s3/$bucket"
+      mkdir -p "$target"
+      manifest="/backups/storage/$bucket.md5"
+      if [ ! -f "$manifest" ]; then
+        printf '%s\n' "$target" >> /work/missing
+        continue
+      fi
+      # Randomize using awk, then sample five lines without requiring GNU shuf.
+      awk 'BEGIN{srand()} {print rand(), $0}' "$manifest" | sort -n | head -n 5 | cut -d ' ' -f 2- > "$target/sample"
+      cp "$manifest" "$target/manifest"
+      while IFS= read -r line; do
+        key=$(printf '%s\n' "$line" | cut -c 35-)
+        case "$key" in ""|/*|../*|*/../*|*/..|..) exit 1;; esac
+        mkdir -p "$target/objects/$(dirname "$key")"
+        if ! cp "/backups/storage/$bucket/$key" "$target/objects/$key" 2>/dev/null; then
+          printf '%s\n' "$target" >> /work/missing
+        fi
+      done < "$target/sample"
+    done
+    chmod -R a+rX /work
+  postgres.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    export PGHOST=/var/run/postgresql PGUSER=postgres
+    initdb -D /data/db --username=postgres --no-locale --encoding=UTF8 --auth=trust >/dev/null 2>&1
+    pg_ctl -D /data/db -o "-c listen_addresses='' -k $PGHOST" -w start >/dev/null
+    trap 'pg_ctl -D /data/db -m fast stop >/dev/null' EXIT
+    failed=0
+    for db in identity recording review goals notifications; do
+      start=$(date +%s)
+      dir="/work/pg/$db"
+      if [ -f "$dir/backup.dump" ] && createdb "$db" &&
+         pg_restore --no-owner --no-acl --exit-on-error -d "$db" "$dir/backup.dump" >/dev/null 2>&1 &&
+         result=$(psql -X -qAt -v ON_ERROR_STOP=1 -v counts="$(cat "$dir/counts.json")" "$db" <<'SQL'
+    CREATE TEMP TABLE checks (expected bigint, actual bigint);
+    SELECT format('INSERT INTO checks SELECT %L::bigint, count(*) FROM %I.%I',
+      value, split_part(key,'.',1), split_part(key,'.',2))
+    FROM json_each_text(:'counts'::json) \gexec
+    SELECT count(*) || ' tables, ' || coalesce(sum(actual),0) || ' rows, ' ||
+      CASE WHEN coalesce(bool_and(expected=actual),true) THEN 'OK' ELSE 'FAIL' END FROM checks;
+    SQL
+    ); then
+        status=${result##* }
+        printf 'restore %s: %s %ss %s\n' "$db" "${result% *}" "$(( $(date +%s) - start ))" "$status"
+        [ "$status" = OK ] || failed=1
+      else
+        printf 'restore %s: 0 tables, 0 rows, %ss FAIL (missing or invalid backup)\n' "$db" "$(( $(date +%s) - start ))"
+        failed=1
+      fi
+    done
+    exit "$failed"
+  mongo.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    export HOME=/tmp
+    start=$(date +%s)
+    if [ -f /work/mongo/backup.archive.gz ] &&
+       mongod --dbpath /data --bind_ip 127.0.0.1 --wiredTigerCacheSizeGB 0.25 --fork --logpath /tmp/mongod.log >/dev/null 2>&1 &&
+       mongorestore --archive=/work/mongo/backup.archive.gz --gzip >/dev/null 2>&1 &&
+       result=$(mongosh --quiet --file /scripts/mongo-check.js 2>/dev/null); then
+      status=${result##* }
+      printf 'restore corpus: %s %ss %s\n' "${result% *}" "$(( $(date +%s) - start ))" "$status"
+      [ "$status" = OK ]
+    else
+      printf 'restore corpus: 0 collections, 0 rows, %ss FAIL (missing or invalid backup)\n' "$(( $(date +%s) - start ))"
+      exit 1
+    fi
+  mongo-check.js: |
+    const fs = require("node:fs");
+    const counts = JSON.parse(fs.readFileSync("/work/mongo/counts.json", "utf8"));
+    const corpus = db.getSiblingDB("corpus");
+    let ok = true, rows = 0;
+    for (const [name, range] of Object.entries(counts)) {
+      const n = corpus.getCollection(name).countDocuments({});
+      rows += n;
+      if (n < range.min || n > range.max) ok = false;
+    }
+    for (const name of corpus.getCollectionNames()) {
+      if (!Object.hasOwn(counts, name)) ok = false;
+    }
+    print(Object.keys(counts).length + " collections, " + rows + " rows, " + (ok ? "OK" : "FAIL"));
+  s3.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    failed=0
+    for bucket in recordings cleaned corpus-releases; do
+      dir="/work/s3/$bucket"
+      count=0
+      status=OK
+      if grep -Fxq "$dir" /work/missing || [ ! -f "$dir/manifest" ]; then
+        status=FAIL
+      elif [ ! -s "$dir/manifest" ]; then
+        printf 'restore s3/%s: 0 objects checked OK (bucket empty)\n' "$bucket"
+        continue
+      else
+        while IFS= read -r line; do
+          hash=$(printf '%s\n' "$line" | cut -c 1-32 | tr -d ' ')
+          key=$(printf '%s\n' "$line" | cut -c 35-)
+          if [ ! -f "$dir/objects/$key" ]; then
+            status=FAIL
+          elif [ -z "$hash" ]; then
+            printf 'restore s3/%s: skipped object without MD5\n' "$bucket"
+          else
+            actual=$(md5sum < "$dir/objects/$key")
+            if [ "${actual%% *}" != "$hash" ]; then status=FAIL; fi
+            count=$((count + 1))
+          fi
+        done < "$dir/sample"
+      fi
+      printf 'restore s3/%s: %s objects checked %s\n' "$bucket" "$count" "$status"
+      [ "$status" = OK ] || failed=1
+    done
+    exit "$failed"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore-drill
+  namespace: drills
+spec:
+  schedule: 0 5 * * 0
+  timeZone: America/Mexico_City
+  startingDeadlineSeconds: 43200
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: restore-drill
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            tier: apps
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            fsGroup: 70
+          initContainers:
+          - name: stage
+            image: postgres:17-alpine
+            command:
+            - /bin/sh
+            - /scripts/stage.sh
+            securityContext:
+              runAsUser: 0
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                memory: 32Mi
+                cpu: 50m
+              limits:
+                memory: 64Mi
+                cpu: '1'
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: backups
+              mountPath: /backups
+              readOnly: true
+            - name: work
+              mountPath: /work
+              readOnly: false
+          containers:
+          - name: postgres
+            image: postgres:17-alpine
+            command:
+            - /bin/sh
+            - /scripts/postgres.sh
+            securityContext:
+              runAsUser: 70
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                memory: 128Mi
+                cpu: 50m
+              limits:
+                memory: 384Mi
+                cpu: '1'
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: work
+              mountPath: /work
+              readOnly: true
+            - name: pg
+              mountPath: /data
+              readOnly: false
+            - name: pg-socket
+              mountPath: /var/run/postgresql
+              readOnly: false
+            - name: pg-tmp
+              mountPath: /tmp
+              readOnly: false
+          - name: mongo
+            image: mongo:8.0.40-noble
+            command:
+            - /bin/sh
+            - /scripts/mongo.sh
+            securityContext:
+              runAsUser: 999
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                memory: 192Mi
+                cpu: 50m
+              limits:
+                memory: 512Mi
+                cpu: '1'
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: work
+              mountPath: /work
+              readOnly: true
+            - name: mongo
+              mountPath: /data
+              readOnly: false
+            - name: mongo-tmp
+              mountPath: /tmp
+              readOnly: false
+            env:
+            - name: OPENSSL_FORCE_FIPS_MODE
+              value: '0'
+          - name: s3
+            image: rclone/rclone:1.76.1
+            command:
+            - /bin/sh
+            - /scripts/s3.sh
+            securityContext:
+              runAsUser: 65534
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                memory: 32Mi
+                cpu: 50m
+              limits:
+                memory: 64Mi
+                cpu: '1'
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: work
+              mountPath: /work
+              readOnly: true
+          volumes:
+          - name: scripts
+            configMap:
+              name: drill-scripts
+          - name: backups
+            hostPath:
+              path: /home/k3s-backups
+              type: Directory
+          - name: work
+            emptyDir:
+              sizeLimit: 20Gi
+          - name: pg
+            emptyDir:
+              sizeLimit: 20Gi
+          - name: pg-socket
+            emptyDir:
+              sizeLimit: 16Mi
+          - name: pg-tmp
+            emptyDir:
+              sizeLimit: 64Mi
+          - name: mongo
+            emptyDir:
+              sizeLimit: 10Gi
+          - name: mongo-tmp
+            emptyDir:
+              sizeLimit: 64Mi

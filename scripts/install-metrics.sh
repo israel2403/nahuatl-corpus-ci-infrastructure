@@ -36,6 +36,10 @@ fi
 kubectl -n observability get deployment grafana >/dev/null
 kubectl -n corpus get statefulset mongodb >/dev/null
 kubectl apply -f "$manifest/namespace.yaml" -f "$manifest/networkpolicy.yaml"
+# Alertmanager mounts the ntfy token, so the Secret must exist before the chart rolls it out.
+scripts/provision-ntfy-secrets.sh
+kubectl apply -f "$manifest/ntfy.yaml"
+kubectl -n monitoring rollout status deployment/ntfy --timeout=3m
 helm upgrade --install "${stack[@]}" --wait --timeout 10m
 kubectl wait --for=condition=Established crd/podmonitors.monitoring.coreos.com \
     crd/probes.monitoring.coreos.com crd/prometheusrules.monitoring.coreos.com --timeout=2m

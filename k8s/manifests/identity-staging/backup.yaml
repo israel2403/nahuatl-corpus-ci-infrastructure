@@ -53,10 +53,32 @@ spec:
                     sleep 2
                   done
                   stamp=$(date +%Y%m%d-%H%M)
-                  pg_dump -Fc -f "/backup/.$PGDATABASE-$stamp.dump" "$PGDATABASE"
-                  pg_restore --list "/backup/.$PGDATABASE-$stamp.dump" > /dev/null
-                  mv "/backup/.$PGDATABASE-$stamp.dump" "/backup/$PGDATABASE-$stamp.dump"
-                  find /backup -name "$PGDATABASE-*.dump" -mtime +7 -delete
+                  export DUMP="/backup/.$PGDATABASE-$stamp.dump"
+                  export COUNTS="/backup/.$PGDATABASE-$stamp.counts.json"
+                  trap 'rm -f "$DUMP" "$COUNTS"' EXIT
+                  psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
+                  BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                  SELECT pg_export_snapshot() AS snap \gset
+                  \setenv PGSNAP :snap
+                  \getenv counts COUNTS
+                  \o :counts
+                  SELECT coalesce(json_object_agg(n.nspname || '.' || c.relname,
+                    ((xpath('/table/row/count/text()', query_to_xml(
+                      format('SELECT count(*) FROM %I.%I', n.nspname, c.relname),
+                      false, false, '')))[1]::text)::bigint), '{}'::json)
+                  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                    AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%';
+                  \o
+                  \! pg_dump -Fc --snapshot="$PGSNAP" -f "$DUMP" "$PGDATABASE" || rm -f "$DUMP"
+                  COMMIT;
+                  SQL
+                  test -s "$DUMP"
+                  test -s "$COUNTS"
+                  pg_restore --list "$DUMP" > /dev/null
+                  mv "$DUMP" "/backup/$PGDATABASE-$stamp.dump"
+                  mv "$COUNTS" "/backup/$PGDATABASE-$stamp.counts.json"
+                  find /backup \( -name "$PGDATABASE-*.dump" -o -name "$PGDATABASE-*.counts.json" \) -mtime +7 -delete
                   ls -l /backup
               resources:
                 requests:

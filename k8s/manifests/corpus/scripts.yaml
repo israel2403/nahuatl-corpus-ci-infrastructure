@@ -95,7 +95,7 @@ data:
     umask 077
     scratch=$(mktemp -d)
     archive=$(mktemp /backup/.corpus-XXXXXXXX)
-    trap 'rm -rf "$scratch"; rm -f "$archive"' EXIT
+    trap 'rm -rf "$scratch"; rm -f "$archive" "$archive.counts"' EXIT
     trap 'exit 1' HUP INT TERM
 
     # Password file consumed by the MongoDB tools, never passed as a command argument.
@@ -106,9 +106,13 @@ data:
     unset password
     host=rs0/mongodb-client.corpus.svc:27017
     # MongoDB runs on rocky2, which may be off or still booting: retry the dump every 5 min for up to 6 hours.
+    export HOME="$scratch"
+    count() {
+      mongosh --nodb --quiet --file /scripts/count.js 2>/dev/null
+    }
     attempt=1
-    until mongodump --config="$scratch/tools.yaml" --host="$host" --username="$username" \
-        --authenticationDatabase=admin --numParallelCollections=1 --db=corpus --archive="$archive" --gzip >/dev/null 2>&1; do
+    until count > "$scratch/before.json" && mongodump --config="$scratch/tools.yaml" --host="$host" --username="$username" \
+        --authenticationDatabase=admin --numParallelCollections=1 --db=corpus --archive="$archive" --gzip >/dev/null 2>&1 && count > "$scratch/after.json"; do
       if [ "$attempt" -ge 72 ]; then
         printf 'MongoDB corpus dump failed for 6 hours.\n' >&2
         exit 1
@@ -123,6 +127,26 @@ data:
     fi
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
     target="/backup/corpus-$stamp.archive.gz"
+    mongosh --nodb --quiet --file /scripts/count-range.js > "$archive.counts" 2>/dev/null
     mv "$archive" "$target"
-    find /backup -maxdepth 1 -type f -name 'corpus-*.archive.gz' -mmin +10080 -delete
+    mv "$archive.counts" "/backup/corpus-$stamp.counts.json"
+    find /backup -maxdepth 1 -type f \( -name 'corpus-*.archive.gz' -o -name 'corpus-*.counts.json' \) -mmin +10080 -delete
     printf 'MongoDB corpus archive verified: %s bytes.\n' "$(wc -c < "$target")"
+  count.js: |
+    const fs = require("node:fs");
+    const key = field => encodeURIComponent(fs.readFileSync("/keys/" + field, "utf8"));
+    const corpus = new Mongo("mongodb://" + key("username") + ":" + key("password") +
+      "@mongodb-client.corpus.svc:27017/corpus?authSource=admin&replicaSet=rs0").getDB("corpus");
+    const counts = Object.create(null);
+    for (const name of corpus.getCollectionNames()) counts[name] = corpus.getCollection(name).countDocuments({});
+    print(JSON.stringify(counts));
+  count-range.js: |
+    const fs = require("node:fs");
+    const before = JSON.parse(fs.readFileSync(process.env.HOME + "/before.json", "utf8"));
+    const after = JSON.parse(fs.readFileSync(process.env.HOME + "/after.json", "utf8"));
+    const counts = Object.create(null);
+    for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      const a = before[name] ?? 0, b = after[name] ?? 0;
+      counts[name] = {min: Math.min(a, b), max: Math.max(a, b)};
+    }
+    print(JSON.stringify(counts));

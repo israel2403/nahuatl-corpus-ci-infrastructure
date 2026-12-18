@@ -1,0 +1,111 @@
+# ntfy: self-hosted push server that carries Alertmanager notifications to the owner's phone.
+# Users, ACLs and the Alertmanager token are declared in the Secret ntfy-server (server.yml),
+# written by scripts/provision-ntfy-secrets.sh; nothing is created by hand inside the pod, so the
+# user database can live on an emptyDir and is rebuilt identically on every start.
+# Topics: "alerts" (firing and resolved alerts) and "heartbeat" (Watchdog, every 12 h).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: ntfy-templates, namespace: monitoring}
+data:
+  # Turns an Alertmanager webhook payload into one notification: the title names the alert,
+  # the body has one line per alert in the group.
+  alertmanager.yml: |
+    title: |
+      {{- if eq .status "firing" }}{{ .commonLabels.severity | upper }}{{ else }}RESOLVED{{ end }}: {{ .commonLabels.alertname }}
+    message: |
+      {{- range .alerts }}
+      {{ if eq .status "firing" }}•{{ else }}✓{{ end }} {{ or .annotations.summary .labels.alertname }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ntfy, namespace: monitoring, labels: {app: ntfy}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ntfy}
+  template:
+    metadata:
+      labels: {app: ntfy}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ntfy
+          image: binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+          args: [serve, --config, /etc/ntfy/server.yml]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /v1/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /v1/health, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 96Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/ntfy/server.yml, subPath: server.yml, readOnly: true}
+            - {name: templates, mountPath: /etc/ntfy/templates, readOnly: true}
+            - {name: data, mountPath: /var/lib/ntfy}
+      volumes:
+        - name: config
+          secret: {secretName: ntfy-server}
+        - name: templates
+          configMap: {name: ntfy-templates}
+        # Message cache (72 h) and the user database rebuilt from server.yml: losing them on a
+        # restart only drops messages the phone has already fetched.
+        - name: data
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ntfy, namespace: monitoring}
+spec:
+  selector: {app: ntfy}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ntfy-from-alertmanager, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app: ntfy}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: alertmanager}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alertmanager-to-ntfy, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: alertmanager}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: ntfy}
+      ports:
+        - {port: 8080, protocol: TCP}

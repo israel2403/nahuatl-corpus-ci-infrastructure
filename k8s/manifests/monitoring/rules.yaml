@@ -49,3 +49,30 @@ spec:
           for: 5m
           labels: {severity: warning}
           annotations: {summary: "LocalStack health probe failed"}
+        - alert: Watchdog
+          expr: vector(1)
+          labels: {severity: none}
+          annotations: {summary: "Alert pipeline heartbeat: Prometheus, Alertmanager and ntfy are working"}
+        - alert: RestoreDrillStale
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="drills", cronjob="restore-drill"} > 8 * 86400)
+            or
+            ((time() - kube_cronjob_created{namespace="drills", cronjob="restore-drill"} > 8 * 86400)
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time > 0)
+          labels: {severity: warning}
+          annotations: {summary: "No successful restore drill in 8 days"}
+        - alert: RestoreDrillFailed
+          # Scheduled but not successful 6 h later: the last run failed (logs name the backup).
+          expr: |
+            kube_cronjob_status_last_schedule_time{namespace="drills", cronjob="restore-drill"}
+              > on (namespace, cronjob)
+            (kube_cronjob_status_last_successful_time{namespace="drills", cronjob="restore-drill"} + 6 * 3600)
+          labels: {severity: warning}
+          annotations: {summary: "The last restore drill failed: a backup could not be restored or its counts differ"}
+        - alert: JsonApiContractBroken
+          expr: |
+            kube_cronjob_status_last_schedule_time{namespace="drills", cronjob="jsonapi-contract"}
+              > on (namespace, cronjob)
+            (kube_cronjob_status_last_successful_time{namespace="drills", cronjob="jsonapi-contract"} + 3 * 3600)
+          labels: {severity: warning}
+          annotations: {summary: "A public API no longer follows the JSON:API contract (see the jsonapi-contract job log)"}

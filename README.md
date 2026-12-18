@@ -841,3 +841,69 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
   - The first start that *creates* a multibranch job can leave it on disk but not loaded (the
     API answers 404). One more `docker compose restart jenkins-controller` loads it. Check with
     `/api/json?tree=jobs[fullName]`.
+
+## Restore drill and contract check
+
+Manifests: `k8s/manifests/drills/`. Both jobs run on rocky.
+
+- **Counts at backup time:** each nightly backup now leaves a record next to its copy, so a restore
+  has something to compare against:
+  - PostgreSQL: `<db>-<stamp>.counts.json` (row count per table, from the same snapshot as the dump);
+  - MongoDB: `corpus-<stamp>.counts.json` (documents per collection, counted before and after the dump);
+  - S3: `<bucket>.md5` (the server's hashes).
+- **Restore drill:** CronJob `restore-drill`, Sundays at 05:00 Mexico City time.
+  - It restores the newest counted dump of each PostgreSQL database and the MongoDB archive into
+    throwaway databases inside the pod, never into the application databases.
+  - Every table and collection count must match. Five random S3 objects per bucket must match
+    their md5.
+  - Backups without a counts file are skipped.
+  - First run (2026-12-17): every backup restored with matching counts, in 9 s in total.
+- **JSON:API contract check:** CronJob `jsonapi-contract`, nightly at 04:30. It sends anonymous
+  requests to every public route, through Kong over HTTPS (`--connect-to` the Kong Service, so the
+  certificate is verified), and to admin-api directly. Each route must:
+  - answer with `application/vnd.api+json`;
+  - return `data` on 2xx and `errors[]` (with `status` and `code`) otherwise;
+  - answer 415 to a `text/plain` body and 406 to `Accept: text/html`. A JSON:API 401, 404 or 405
+    is accepted where auth or routing runs first.
+- **Alerts:**
+  - `RestoreDrillFailed` and `JsonApiContractBroken` fire when the last scheduled run did not
+    succeed;
+  - `RestoreDrillStale` fires when no drill has succeeded in 8 days.
+
+Run either one now and read the result:
+
+```sh
+kubectl -n drills create job --from=cronjob/restore-drill drill-manual-$(date +%H%M)
+kubectl -n drills create job --from=cronjob/jsonapi-contract contract-manual-$(date +%H%M)
+kubectl -n drills logs job/<job-name> --all-containers --prefix
+```
+
+A failed drill means a backup was missing, could not be restored, or differs from its recorded
+counts or hashes. From a workstation, `scripts/run-jsonapi-contract.sh` runs the contract check
+against the public URL; set `ADMIN_BASE_URL` to an admin-api port-forward to include it.
+
+## Phone alerts (ntfy)
+
+- **ntfy** runs in `monitoring` on rocky2 (`k8s/manifests/monitoring/ntfy.yaml`).
+- **Topics:**
+  - `alerts`: firing and resolved alerts. Critical alerts are sent at once with priority 5.
+    Warnings wait 5 min, are grouped, and are re-sent at most every 4 h.
+  - `heartbeat`: the always-firing `Watchdog`, every 12 h. If the phone stops receiving it, the
+    alert pipeline itself is broken.
+- **Credentials:** `scripts/provision-ntfy-secrets.sh` generates them once (also run by
+  `scripts/install-metrics.sh`).
+  - `ntfy-phone` holds the read-only phone login.
+  - `ntfy-alertmanager` holds Alertmanager's write-only token.
+  - `ntfy-server` holds the server config, with password hashes only.
+  - Anonymous access is denied.
+- **Phone login:** read the password on rocky without echoing it anywhere else:
+
+  ```sh
+  sudo -n /usr/local/bin/k3s kubectl -n monitoring get secret ntfy-phone -o jsonpath='{.data.password}' | base64 -d
+  ```
+- **Test the pipeline** by posting an alert to Alertmanager. A port-forward to
+  `svc/metrics-alertmanager` on 9093 is enough:
+
+  ```sh
+  curl -H 'Content-Type: application/json' -d '[{"labels":{"alertname":"PhoneTest","severity":"critical"},"annotations":{"summary":"test"}}]' http://127.0.0.1:9093/api/v2/alerts
+  ```

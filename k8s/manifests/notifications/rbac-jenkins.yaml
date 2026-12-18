@@ -1,0 +1,29 @@
+# Lets the Jenkins staging identity (identity-staging/jenkins-staging) change only the image of
+# the notification-service Deployment (staging/notification-service-promote).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-staging
+  namespace: notifications
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [notification-service]
+    verbs: [get, patch, watch, list]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-staging
+  namespace: notifications
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: jenkins-staging
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-staging
+    namespace: identity-staging

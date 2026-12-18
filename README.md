@@ -668,17 +668,9 @@ existing certificate for that hostname.
    Verify the database init Job completed and `mongodb-corpus-service` has a
    `uri` key. On the cluster administration host, provision the app's Kafka
    Secret with `scripts/provision-kafka-client.sh corpus-service`.
-2. Build the application JAR and tag the local container image with its
-   short Git SHA. Load that image on Rocky2 because the Deployment uses
-   `imagePullPolicy: Never`.
-
-   ```bash
-   ./gradlew bootJar
-   docker build -t corpus-service:REPLACE_WITH_SHA .
-   docker save corpus-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
-   ```
-
-3. Replace `REPLACE_WITH_SHA` in `k8s/manifests/corpus/corpus-service.yaml`.
+2. The image comes from Jenkins (see [Service pipelines](#service-pipelines)): the manifest
+   pins the digest the last promotion rolled out.
+3. Check the digest in `k8s/manifests/corpus/corpus-service.yaml`.
    From infrastructure, apply the policies before the workload and route.
 
    ```bash
@@ -711,17 +703,8 @@ independently. Kong serves the API under
 2. Apply the Kafka and identity-staging NetworkPolicy changes and
    `k8s/manifests/goals/networkpolicy.yaml`. Apply
    `k8s/manifests/goals/postgres-statefulset.yaml` and wait for PostgreSQL readiness.
-3. Build the JAR and local image from the goals-service checkout, then import
-   the image into the K3s image store on Rocky2.
-
-   ```sh
-   ./gradlew bootJar
-   docker build -t goals-service:REPLACE_WITH_SHA .
-   docker save goals-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
-   ```
-
-4. Substitute the image tag in `k8s/manifests/goals/goals-service.yaml`, apply
-   it, and wait for `kubectl -n goals rollout status deploy/goals-service`.
+3. The image comes from Jenkins (see [Service pipelines](#service-pipelines)).
+4. Apply `k8s/manifests/goals/goals-service.yaml` (it pins the promoted digest) and wait for `kubectl -n goals rollout status deploy/goals-service`.
    Apply `k8s/manifests/goals/ingress.yaml` after Kong is ready. Verify that
    an unauthenticated `GET /api/v1/goals/me` returns a JSON:API 401 and an
    active contributor or specialist can read their progress.
@@ -746,16 +729,8 @@ database, namespace, and 10 GiB PVC. Kong serves `/api/v1/notifications` and
 2. Apply the Kafka and identity-staging NetworkPolicy changes and
    `k8s/manifests/notifications/networkpolicy.yaml`. Apply
    `k8s/manifests/notifications/postgres-statefulset.yaml` and check its readiness.
-3. Build and import the image onto Rocky2 from the notification-service checkout.
-
-   ```sh
-   ./gradlew bootJar
-   docker build -t notification-service:REPLACE_WITH_SHA .
-   docker save notification-service:REPLACE_WITH_SHA | ssh rocky2 'sudo k3s ctr images import -'
-   ```
-
-4. Substitute the image tag in `k8s/manifests/notifications/notification-service.yaml`,
-   apply it, and wait for `kubectl -n notifications rollout status deploy/notification-service`.
+3. The image comes from Jenkins (see [Service pipelines](#service-pipelines)).
+4. Apply `k8s/manifests/notifications/notification-service.yaml` (it pins the promoted digest), and wait for `kubectl -n notifications rollout status deploy/notification-service`.
    Apply `k8s/manifests/notifications/ingress.yaml` after Kong is ready.
 5. Check that the public inbox returns JSON:API 401 without a token and that an
    authenticated user sees only their own inbox and preferences. Once the goals
@@ -868,6 +843,30 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
   - The first start that *creates* a multibranch job can leave it on disk but not loaded (the
     API answers 404). One more `docker compose restart jenkins-controller` loads it. Check with
     `/api/json?tree=jobs[fullName]`.
+
+## Service pipelines
+
+recording, review, corpus, goals and notifications build like the admin apps:
+
+- **Jobs:** each repository has a multibranch job `<service>-ci`, which polls GitHub every
+  2 minutes, and `staging/<service>-promote`.
+- **Every branch:**
+  - pinned JDK 21 and Trivy, plus `nahuatl-shared` built in from the commit in the repository's
+    `ci/nahuatl-shared.ref`;
+  - Trivy source scan;
+  - `./gradlew build` (unit and Testcontainers integration tests);
+  - image build and Trivy image scan;
+  - a smoke test of the image (readiness UP, an anonymous API request gets 401).
+- **On main:**
+  - the image is pushed to Docker Hub as `israelhf24/<service>`;
+  - the promotion checks that it is main's tip and a successful build with exactly one digest,
+    sets the Deployment's image to that digest, and rolls back if the rollout fails;
+  - the `jenkins-staging` service account may change only that Deployment's image
+    (`k8s/manifests/<namespace>/rbac-jenkins.yaml`).
+- **Keep manifests in step:** after a promotion, pin the new digest in the service's manifest.
+- **Pull requests:** GitHub Actions runs the same Gradle build as a check.
+- **rocky2 needs internet to pull images.** If its USB uplink drops, promotions to corpus, goals
+  and notifications fail and roll back.
 
 ## Restore drill and contract check
 

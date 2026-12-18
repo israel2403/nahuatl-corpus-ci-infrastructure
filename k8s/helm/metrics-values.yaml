@@ -59,11 +59,54 @@ alertmanager:
     route:
       receiver: ui
       group_by: [alertname, namespace]
+      # Lists replace the chart's defaults, so its child routes are not used.
+      routes:
+        # Heartbeat: if the phone stops seeing it, the alert pipeline itself is broken.
+        - receiver: ntfy-heartbeat
+          matchers: ['alertname="Watchdog"']
+          group_wait: 0s
+          repeat_interval: 12h
+        - receiver: ntfy-critical
+          matchers: ['severity="critical"']
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 4h
+        # Warnings are batched: one message per group, updates at most every 4 hours.
+        - receiver: ntfy-warning
+          matchers: ['severity="warning"']
+          group_wait: 5m
+          group_interval: 4h
+          repeat_interval: 24h
     receivers:
       - name: ui
-      # The chart's default child routes (e.g. Watchdog) send to "null"; it must exist.
+      # Kept because routes from older configs may still name it.
       - name: "null"
+      - name: ntfy-critical
+        webhook_configs:
+          - url: http://ntfy.monitoring.svc/alerts?template=alertmanager&priority=5&tags=rotating_light
+            send_resolved: true
+            max_alerts: 20
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/secrets/ntfy-alertmanager/token
+      - name: ntfy-warning
+        webhook_configs:
+          - url: http://ntfy.monitoring.svc/alerts?template=alertmanager&priority=3&tags=warning
+            send_resolved: true
+            max_alerts: 20
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/secrets/ntfy-alertmanager/token
+      - name: ntfy-heartbeat
+        webhook_configs:
+          - url: http://ntfy.monitoring.svc/heartbeat?template=alertmanager&priority=1
+            send_resolved: false
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/secrets/ntfy-alertmanager/token
   alertmanagerSpec:
+    # Mounted at /etc/alertmanager/secrets/<name>/; created by scripts/provision-ntfy-secrets.sh.
+    secrets: [ntfy-alertmanager]
     replicas: 1
     nodeSelector: {tier: platform}
     tolerations: *platformTolerations

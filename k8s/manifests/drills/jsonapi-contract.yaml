@@ -1,0 +1,202 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jsonapi-contract
+  namespace: drills
+data:
+  jsonapi-contract.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    # Kong redirects plain HTTP to HTTPS, so talk TLS to it under the public name: inside the
+    # cluster --connect-to sends that name to the Kong Service, and the certificate is verified.
+    BASE_URL=${BASE_URL:-https://nahuatl-api.duckdns.org}
+    CONNECT_TO=${CONNECT_TO-nahuatl-api.duckdns.org:443:kong-gateway-proxy.kong.svc:443}
+    HOST_HEADER=${HOST_HEADER-}
+    ADMIN_BASE_URL=${ADMIN_BASE_URL:-http://admin-api.admin-staging.svc:3000}
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    passed=0
+    failed=0
+
+    # Parse JSON structurally with awk so nested attributes cannot masquerade as top-level members.
+    document() {
+      awk -v expected="$1" '
+        function ws() { while (substr(s,p,1) ~ /[ \t\r\n]/) p++ }
+        function string(   start,c) {
+          ws(); if (substr(s,p++,1)!="\"") exit 1
+          start=p
+          while (p<=length(s)) {
+            c=substr(s,p++,1)
+            if(c=="\\") p++
+            else if(c=="\"") return substr(s,start,p-start-1)
+          }
+          exit 1
+        }
+        function value(depth,   c,k,seenStatus,seenCode,n) {
+          ws(); c=substr(s,p,1)
+          if(c=="{") {
+            p++; ws()
+            if(substr(s,p,1)=="}") {p++; if(depth==2 && errors) exit 1; return}
+            while(1) {
+              k=string(); ws(); if(substr(s,p++,1)!=":") exit 1
+              if(depth==0 && k==expected) {
+                found=1
+                if(k=="errors") {ws(); if(substr(s,p,1)!="[") exit 1; errors=1}
+              }
+              if(depth==2 && errors) {
+                if(k=="status") seenStatus=1
+                if(k=="code") seenCode=1
+              }
+              value(depth+1); ws(); c=substr(s,p++,1)
+              if(c=="}") break
+              if(c!=",") exit 1
+            }
+            if(depth==2 && errors && (!seenStatus || !seenCode)) exit 1
+          } else if(c=="[") {
+            p++; ws()
+            if(substr(s,p,1)=="]") {p++; if(depth==1 && errors) exit 1; return}
+            while(1) {
+              ws(); if(depth==1 && errors && substr(s,p,1)!="{") exit 1
+              value(depth+1); ws(); c=substr(s,p++,1)
+              if(c=="]") break
+              if(c!=",") exit 1
+            }
+            if(depth==1 && errors) errors=0
+          } else if(c=="\"") string()
+          else if(match(substr(s,p),/^(true|false|null|-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?)/)) p+=RLENGTH
+          else exit 1
+        }
+        {s=s $0 "\n"}
+        END {p=1; ws(); if(substr(s,p,1)!="{") exit 1; value(0); ws(); if(!found || p<=length(s)) exit 1}
+      ' "$scratch/body"
+    }
+
+    check() {
+      service=$1 path=$2 method=$3 mode=$4
+      url=$BASE_URL
+      host=$HOST_HEADER
+      connect=$CONNECT_TO
+      if [ "$service" = admin ]; then url=$ADMIN_BASE_URL; host=; connect=; fi
+      set -- --silent --show-error --max-time 15 --output "$scratch/body" --write-out '%{http_code} %{content_type}' -X "$method"
+      [ -z "$host" ] || set -- "$@" -H "Host: $host"
+      [ -z "$connect" ] || set -- "$@" --connect-to "$connect"
+      case "$mode" in
+        normal) set -- "$@" -H 'Accept: application/vnd.api+json';;
+        media) set -- "$@" -H 'Accept: application/vnd.api+json' -H 'Content-Type: text/plain' --data-binary 'contract-check';;
+        accept) set -- "$@" -H 'Accept: text/html';;
+      esac
+      status=000 type=- reason='transport failure' ok=0
+      if response=$(curl "$@" "$url$path" 2>/dev/null); then
+        status=${response%% *}
+        type=${response#* }
+        type=${type:--}
+        reason='unexpected status or invalid JSON:API document'
+        case "$type" in
+          application/vnd.api+json*)
+            case "$mode:$status" in
+              normal:2??)
+                if document data && { [ "$service" != admin ] || [ "$path" != /api/v1/variants ] || [ "$status" = 200 ]; }; then ok=1; reason=data; fi;;
+              normal:4??|normal:5??)
+                if document errors && { [ "$service" != admin ] || [ "$path" != /api/v1/variants ]; }; then ok=1; reason=errors; fi;;
+              media:415|media:401|media:404|media:405|accept:406|accept:401)
+                if document errors; then ok=1; reason="error-$status"; fi;;
+            esac;;
+          *) reason='unexpected content type';;
+        esac
+      fi
+      if [ "$ok" = 1 ]; then result=PASS; passed=$((passed+1)); else result=FAIL; failed=$((failed+1)); fi
+      printf '%s %s %s %s %s %s %s\n' "$result" "$service" "$method" "$path" "$status" "$type" "$reason"
+    }
+    while read -r service path; do
+      check "$service" "$path" GET normal
+      check "$service" "$path" POST media
+      check "$service" "$path" GET accept
+    done <<'ROUTES'
+    identity /api/v1/users
+    identity /api/v1/sessions
+    identity /api/v1/sessions/refresh
+    identity /api/v1/sessions/current
+    recording /api/v1/contributions
+    recording /api/v1/catalog
+    review /api/v1/contributors
+    review /api/v1/review-items
+    review /api/v1/review-stats
+    corpus /api/v1/corpus
+    goals /api/v1/goals
+    notification /api/v1/notifications
+    notification /api/v1/notification-preferences
+    notification /api/v1/devices/current
+    admin /api/v1/variants
+    admin /api/v1/categories
+    admin /api/v1/specialists
+    admin /api/v1/contributors
+    admin /api/v1/analytics/summary
+    ROUTES
+    printf 'Summary: %s PASS, %s FAIL\n' "$passed" "$failed"
+    [ "$failed" -eq 0 ]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: jsonapi-contract
+  namespace: drills
+spec:
+  schedule: 30 4 * * *
+  timeZone: America/Mexico_City
+  startingDeadlineSeconds: 43200
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: jsonapi-contract
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            tier: apps
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            fsGroup: 70
+          containers:
+          - name: contract
+            image: curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+            command:
+            - /bin/sh
+            - /scripts/jsonapi-contract.sh
+            securityContext:
+              runAsUser: 100
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                memory: 16Mi
+                cpu: 50m
+              limits:
+                memory: 64Mi
+                cpu: '1'
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+              readOnly: false
+          volumes:
+          - name: scripts
+            configMap:
+              name: jsonapi-contract
+          - name: tmp
+            emptyDir:
+              sizeLimit: 16Mi

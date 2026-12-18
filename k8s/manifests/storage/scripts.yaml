@@ -151,6 +151,10 @@ data:
             printf 'Backup failed for %s.\n' "$bucket" >&2
             exit 1
         fi
+        hashes=$(mktemp "/backup/.$bucket.md5.XXXXXX")
+        trap 'rm -f "$hashes"' EXIT
+        rclone md5sum "storage:$bucket" --config /dev/null --s3-no-check-bucket > "$hashes" 2>/dev/null
+        mv "$hashes" "/backup/$bucket.md5"
         printf '%s backup size:\n' "$bucket"
         rclone size "$target" --config /dev/null --json 2>/dev/null
     done

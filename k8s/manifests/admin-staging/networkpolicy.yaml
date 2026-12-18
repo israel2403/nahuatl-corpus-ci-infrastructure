@@ -28,7 +28,7 @@ spec:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
 ---
-# The API takes requests only from the web pod and makes no outbound calls.
+# The API accepts the web pod and anonymous contract checks; it makes no outbound calls.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: admin-api-access, namespace: admin-staging}
@@ -40,5 +40,9 @@ spec:
     - from:
         - podSelector:
             matchLabels: {app: admin-web}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: drills}
+          podSelector:
+            matchLabels: {app: jsonapi-contract}
       ports:
         - {port: 3000, protocol: TCP}

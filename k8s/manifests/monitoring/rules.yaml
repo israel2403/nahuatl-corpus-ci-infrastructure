@@ -133,7 +133,7 @@ spec:
           # A take could not be cleaned: read audio.cleaned.dlq (README, "Audio-cleaning worker").
           expr: sum(delta(kafka_topic_partition_current_offset{topic="audio.cleaned.dlq"}[30m])) > 0
           labels: {severity: warning}
-          annotations: {summary: "{{ $value }} take(s) went to audio.cleaned.dlq in the last 30 minutes"}
+          annotations: {summary: "{{ $value | printf \"%.0f\" }} take(s) went to audio.cleaned.dlq in the last 30 minutes"}
         - alert: AudioCleaningBehind
           # A take is cleaned in seconds; a lag that lasts means storage is unreachable or the worker is stuck.
           expr: sum(clamp_min(kafka_consumergroup_lag{consumergroup="audio-cleaning"}, 0)) > 0

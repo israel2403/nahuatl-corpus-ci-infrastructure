@@ -304,6 +304,10 @@ Terms and licence for this study on 2026-12-19.
   sudo -n /usr/local/bin/k3s kubectl -n splunk scale statefulset/splunk --replicas=0
   ```
   Start again with `--replicas=1`, Splunk first.
+- **Install:** `scripts/install-splunk.sh` (Secrets, Kafka client certificate, Splunk, then
+  the forwarder).
+- **Comparison:** the same three searches in SPL, LogQL and PPL, their matching counts and
+  the differences are in `k8s/manifests/splunk/SEARCHES.md`.
 
 ### Structured logs and request IDs (phase 1b)
 

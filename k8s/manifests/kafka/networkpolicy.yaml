@@ -127,7 +127,7 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: observability}
           podSelector:
             matchExpressions:
-              - {key: app.kubernetes.io/name, operator: In, values: [fluent-bit, logs-to-loki, logs-to-opensearch]}
+              - {key: app.kubernetes.io/name, operator: In, values: [fluent-bit, logs-to-loki, logs-to-opensearch, logs-to-splunk]}
       ports:
         - {port: 9094, protocol: TCP}
 ---

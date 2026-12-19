@@ -216,3 +216,20 @@ spec:
         operations: [Read, Describe]
       - resource: {type: group, name: logs-to-opensearch, patternType: literal}
         operations: [Read]
+---
+# Phase 7c: Splunk Free study, a third reader of logs.raw.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: logs-to-splunk
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: tls}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: logs.raw, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: logs-to-splunk, patternType: literal}
+        operations: [Read]

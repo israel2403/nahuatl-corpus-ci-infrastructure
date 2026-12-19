@@ -15,9 +15,11 @@ metadata:
 spec:
   hard:
     # +512Mi limits and +256Mi requests for the phase 7a log forwarders (2 x 256Mi / 64Mi).
-    limits.memory: 4608Mi
-    requests.memory: 2304Mi
-    pods: "10"
+    # +512Mi / +256Mi and 2 pods for phase 7b/7c: the OpenSearch exporter, logs-to-splunk and
+    # room for one rolling update.
+    limits.memory: 5120Mi
+    requests.memory: 2560Mi
+    pods: "12"
     persistentvolumeclaims: "4"
 ---
 apiVersion: v1
@@ -33,6 +35,24 @@ spec:
       defaultRequest:
         memory: 128Mi
         cpu: 50m
+---
+# Splunk Free study (phase 7c). Stopped when not in use (README, "Splunk Free study").
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: splunk
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory-ceiling
+  namespace: splunk
+spec:
+  hard:
+    limits.memory: 3Gi
+    requests.memory: 1536Mi
+    pods: "1"
+    persistentvolumeclaims: "1"
 ---
 # Strimzi and the Kafka broker (phase 2)
 apiVersion: v1

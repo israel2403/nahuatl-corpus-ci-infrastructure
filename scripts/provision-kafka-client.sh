@@ -14,8 +14,8 @@ case "${1:-}" in
     admin-api) namespace=admin-staging ;;
     # Phase 7a log pipeline: three users share the observability namespace.
     # They log in with a client certificate (listener mtls, 9094), not a password.
-    fluent-bit-logs|logs-to-loki|logs-to-opensearch) namespace=observability; secret="kafka-$1"; mtls=1 ;;
-    *) printf 'Usage: %s identity-service|recording-service|review-service|corpus-service|goals-service|notification-service|admin-api|fluent-bit-logs|logs-to-loki|logs-to-opensearch\n' "$0" >&2; exit 2 ;;
+    fluent-bit-logs|logs-to-loki|logs-to-opensearch|logs-to-splunk) namespace=observability; secret="kafka-$1"; mtls=1 ;;
+    *) printf 'Usage: %s identity-service|recording-service|review-service|corpus-service|goals-service|notification-service|admin-api|fluent-bit-logs|logs-to-loki|logs-to-opensearch|logs-to-splunk\n' "$0" >&2; exit 2 ;;
 esac
 if [[ $# != 1 ]]; then
     printf 'Expected exactly one service name.\n' >&2

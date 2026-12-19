@@ -1,0 +1,153 @@
+# Phase 7c: Splunk Free, one instance on rocky2, for comparing SPL with LogQL and PPL (study only).
+#
+# Licence: the owner accepted the Splunk General Terms and the Splunk licence on 2026-12-19
+# (SPLUNK_GENERAL_TERMS and SPLUNK_START_ARGS below record that acceptance).
+# The Free licence has no login: whoever reaches port 8000 is admin. So nothing may reach it:
+# the web UI is opened only through `kubectl port-forward` (README, "Splunk Free study"), and the
+# only network path in is HEC (8088, TLS) from the logs-to-splunk forwarder. No egress except DNS,
+# so no telemetry or update checks leave the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: splunk-defaults
+  namespace: splunk
+data:
+  # Read by the image's Ansible at start (/tmp/defaults/default.yml). No secrets here: the admin
+  # password and the HEC token come from Secrets as environment variables.
+  default.yml: |
+    splunk:
+      hec:
+        enable: true
+        ssl: true
+        port: 8088
+        cert: /mnt/hec-tls/server.pem
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: splunk-hec
+  namespace: splunk
+spec:
+  selector: {app.kubernetes.io/name: splunk}
+  ports:
+    - {name: hec, port: 8088, targetPort: hec}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: splunk
+  namespace: splunk
+  labels: {app.kubernetes.io/name: splunk}
+spec:
+  serviceName: splunk-hec
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: splunk}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: splunk}
+    spec:
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      # Run as the image's splunk user: the entrypoint then needs no sudo (Ansible become = false).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 41812
+        runAsGroup: 41812
+        # 998 = ansible: the entrypoint edits /opt/ansible/ansible.cfg.
+        supplementalGroups: [998]
+        fsGroup: 41812
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: splunk
+          image: splunk/splunk:10.6.2.5-rhel9@sha256:419ff8a847e26bc4a8c0fa007edc0b205b1bc69b1ccc21a796f0d72c9c69f1fd
+          env:
+            - {name: SPLUNK_GENERAL_TERMS, value: --accept-sgt-current-at-splunk-com}
+            - {name: SPLUNK_START_ARGS, value: --accept-license}
+            - {name: SPLUNK_LICENSE_URI, value: Free}
+            - {name: SPLUNK_HOME_OWNERSHIP_ENFORCEMENT, value: "false"}
+            - {name: SPLUNK_DISABLE_POPUPS, value: "true"}
+            - {name: HIDE_PASSWORD, value: "true"}
+            - name: SPLUNK_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: splunk-admin, key: password}
+            - name: SPLUNK_HEC_TOKEN
+              valueFrom:
+                secretKeyRef: {name: splunk-hec, key: token}
+          ports:
+            - {name: web, containerPort: 8000}
+            - {name: hec, containerPort: 8088}
+          # First start runs the image's Ansible playbook: allow up to 15 minutes.
+          startupProbe:
+            tcpSocket: {port: hec}
+            periodSeconds: 15
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /services/collector/health, port: hec, scheme: HTTPS}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {cpu: "2", memory: 3Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /opt/splunk/var, subPath: var}
+            - {name: data, mountPath: /opt/splunk/etc, subPath: etc}
+            - {name: defaults, mountPath: /tmp/defaults, readOnly: true}
+            - {name: hec-tls, mountPath: /mnt/hec-tls, readOnly: true}
+      volumes:
+        - name: defaults
+          configMap: {name: splunk-defaults}
+        - name: hec-tls
+          secret: {secretName: splunk-hec-tls, items: [{key: server.pem, path: server.pem}], defaultMode: 0440}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 20Gi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: splunk}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dns, namespace: splunk}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hec-from-forwarder, namespace: splunk}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: splunk}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: observability}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: logs-to-splunk}
+      ports:
+        - {port: 8088, protocol: TCP}

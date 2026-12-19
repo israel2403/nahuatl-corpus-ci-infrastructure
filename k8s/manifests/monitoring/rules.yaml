@@ -92,3 +92,37 @@ spec:
             (kube_cronjob_status_last_successful_time{namespace="drills", cronjob="jsonapi-contract"} + 3 * 3600)
           labels: {severity: warning}
           annotations: {summary: "A public API no longer follows the JSON:API contract (see the jsonapi-contract job log)"}
+    # Phase 7b: the log stores and the Kafka log pipeline.
+    - name: logs
+      rules:
+        - alert: OpenSearchMetricsDown
+          expr: (up{namespace="observability", pod=~"opensearch-exporter-.*"} == 0) or absent(up{namespace="observability", pod=~"opensearch-exporter-.*"})
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: "The OpenSearch exporter cannot be scraped, so OpenSearch health is unknown"}
+        - alert: OpenSearchNotGreen
+          # Also fires when the exporter is up but cannot reach OpenSearch (no green series).
+          expr: (max(elasticsearch_cluster_health_status{color="green"}) or vector(0)) == 0
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: "OpenSearch cluster status has not been green for 10 minutes"}
+        - alert: OpenSearchDiskAbove80Percent
+          expr: 1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes > 0.8
+          for: 5m
+          labels: {severity: warning}
+          annotations: {summary: "OpenSearch data disk above 80%: retention may not keep up"}
+        - alert: OpenSearchWriteRejections
+          expr: sum(increase(elasticsearch_thread_pool_rejected_count{type=~"write|bulk"}[10m])) > 0
+          labels: {severity: warning}
+          annotations: {summary: "OpenSearch rejected write requests in the last 10 minutes (overloaded)"}
+        - alert: LogsDropped
+          # A log store rejected documents (for example a mapping conflict) and the forwarder dropped them.
+          expr: sum by (pod, component_id) (increase(vector_component_discarded_events_total{intentional="false"}[10m])) > 0
+          labels: {severity: warning}
+          annotations: {summary: "{{ $labels.pod }} dropped log events at {{ $labels.component_id }} (see its log)"}
+        - alert: LogsConsumerLagHigh
+          # About 10 minutes of logs waiting: a store or a forwarder is stuck. Kafka keeps 24 h.
+          expr: sum by (consumergroup) (clamp_min(kafka_consumergroup_lag{consumergroup=~"logs-to-loki|logs-to-opensearch"}, 0)) > 2000
+          for: 15m
+          labels: {severity: warning}
+          annotations: {summary: "{{ $labels.consumergroup }} is behind by more than 2000 log lines for 15 minutes"}

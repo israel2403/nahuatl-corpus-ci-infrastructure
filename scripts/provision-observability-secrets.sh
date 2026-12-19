@@ -33,7 +33,7 @@ if exists "$security"; then
     done
 fi
 
-for entry in opensearch-admin:admin dashboards-server:dashboards_server fluent-bit-writer:fluent_bit grafana-admin:admin; do
+for entry in opensearch-admin:admin dashboards-server:dashboards_server fluent-bit-writer:fluent_bit metrics-reader:metrics_reader grafana-admin:admin; do
     name=observability-${entry%:*}
     if ! exists "$name"; then
         printf '%s' "${entry#*:}" > "$scratch/username"
@@ -50,7 +50,7 @@ if ! exists "$security"; then
         case "$type" in internalusers) file=internal_users.yml;; actiongroups) file=action_groups.yml;; rolesmapping) file=roles_mapping.yml;; nodesdn) file=nodes_dn.yml;; esac
         printf '_meta: {type: "%s", config_version: 2}\n' "$type" > "$file"
     done
-    for entry in opensearch-admin:admin dashboards-server:dashboards_server fluent-bit-writer:fluent_bit; do
+    for entry in opensearch-admin:admin dashboards-server:dashboards_server fluent-bit-writer:fluent_bit metrics-reader:metrics_reader; do
         username=${entry#*:}
         hash=$(read_password "observability-${entry%:*}" | htpasswd -niBC 12 "$username")
         printf '%s:\n  hash: "%s"\n  reserved: true\n' "$username" "${hash#*:}" >> internal_users.yml
@@ -64,6 +64,9 @@ logs_writer:
         - "create_index"
         - "indices:data/write/bulk*"
         - "indices:data/write/index*"
+# Phase 7b: the Prometheus exporter reads cluster health and node stats only.
+metrics_reader:
+  cluster_permissions: ["cluster_monitor"]
 YAML
     cat >> roles_mapping.yml <<'YAML'
 all_access:
@@ -72,6 +75,8 @@ kibana_server:
   users: [dashboards_server]
 logs_writer:
   users: [fluent_bit]
+metrics_reader:
+  users: [metrics_reader]
 YAML
     cat > config.yml <<'YAML'
 _meta: {type: "config", config_version: 2}

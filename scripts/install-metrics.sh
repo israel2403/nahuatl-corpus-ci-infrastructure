@@ -52,6 +52,10 @@ kubectl -n corpus wait --for=condition=complete job/mongodb-monitor-init --timeo
 kubectl apply -f "$manifest/mongodb-exporter.yaml" -f "$manifest/blackbox.yaml" \
     -f "$manifest/seaweedfs.yaml" -f "$manifest/rules.yaml" -f "$manifest/grafana-dashboards.yaml"
 kubectl -n corpus rollout status deployment/mongodb-exporter --timeout=5m
+# Phase 7b: OpenSearch health and the log forwarders' metrics (user metrics_reader comes from
+# scripts/provision-observability-secrets.sh).
+kubectl apply -f "$manifest/opensearch-exporter.yaml"
+kubectl -n observability rollout status deployment/opensearch-exporter --timeout=5m
 kubectl -n monitoring rollout status deployment/blackbox --timeout=5m
 for workload in prometheus-metrics-prometheus alertmanager-metrics-alertmanager; do
     kubectl -n monitoring wait --for=create "statefulset/$workload" --timeout=5m

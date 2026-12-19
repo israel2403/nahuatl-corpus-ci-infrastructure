@@ -122,3 +122,29 @@ spec:
   config:
     retention.ms: 86400000
     compression.type: lz4
+---
+# Phase 8b: TakeCleaned from the audio-cleaning worker, read by corpus-service.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: audio.cleaned
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+---
+# Takes the worker could not clean (TakeCleaningFailed). Kept longer, for investigation.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: audio.cleaned.dlq
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 7776000000

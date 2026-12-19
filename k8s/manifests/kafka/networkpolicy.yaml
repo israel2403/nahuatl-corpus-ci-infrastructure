@@ -128,6 +128,11 @@ spec:
           podSelector:
             matchExpressions:
               - {key: app.kubernetes.io/name, operator: In, values: [fluent-bit, logs-to-loki, logs-to-opensearch, logs-to-splunk]}
+        # Phase 8b: the audio-cleaning worker (librdkafka) logs in with its client certificate.
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: audio-cleaning}
+          podSelector:
+            matchLabels: {app: audio-cleaning-service}
       ports:
         - {port: 9094, protocol: TCP}
 ---

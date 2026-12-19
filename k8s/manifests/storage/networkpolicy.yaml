@@ -178,6 +178,13 @@ spec:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: recording-staging
+    # Phase 8b: the audio-cleaning worker (identity audio-cleaning: read recordings, write cleaned).
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: audio-cleaning
+      podSelector:
+        matchLabels:
+          app: audio-cleaning-service
     ports:
     - port: 8333
       protocol: TCP

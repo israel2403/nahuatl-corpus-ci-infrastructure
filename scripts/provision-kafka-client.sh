@@ -15,7 +15,9 @@ case "${1:-}" in
     # Phase 7a log pipeline: three users share the observability namespace.
     # They log in with a client certificate (listener mtls, 9094), not a password.
     fluent-bit-logs|logs-to-loki|logs-to-opensearch|logs-to-splunk) namespace=observability; secret="kafka-$1"; mtls=1 ;;
-    *) printf 'Usage: %s identity-service|recording-service|review-service|corpus-service|goals-service|notification-service|admin-api|fluent-bit-logs|logs-to-loki|logs-to-opensearch|logs-to-splunk\n' "$0" >&2; exit 2 ;;
+    # Phase 8b: the audio-cleaning worker is a librdkafka client too.
+    audio-cleaning-service) namespace=audio-cleaning; mtls=1 ;;
+    *) printf 'Usage: %s identity-service|recording-service|review-service|corpus-service|goals-service|notification-service|admin-api|fluent-bit-logs|logs-to-loki|logs-to-opensearch|logs-to-splunk|audio-cleaning-service\n' "$0" >&2; exit 2 ;;
 esac
 if [[ $# != 1 ]]; then
     printf 'Expected exactly one service name.\n' >&2

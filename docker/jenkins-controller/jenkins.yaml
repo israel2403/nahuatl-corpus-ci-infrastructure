@@ -57,7 +57,7 @@ jenkins:
               - user: staging-artifact-reader
           # Multibranch repos: promotion reads the main branch build of each job.
           - name: admin-ci-artifact-reader
-            pattern: "^(admin-api|admin-web|goals-service|recording-service|review-service|corpus-service|notification-service)-ci(/main)?$"
+            pattern: "^(admin-api|admin-web|goals-service|recording-service|review-service|corpus-service|notification-service|audio-cleaning-service)-ci(/main)?$"
             permissions: ["Job/Read"]
             entries:
               - user: staging-artifact-reader
@@ -145,7 +145,7 @@ jobs:
       // JCasC substitutes dollar-brace variables itself; a caret before them keeps them for Job DSL.
       // Multibranch repos: Jenkins polls GitHub every 2 minutes (no webhook reaches it) and
       // builds every branch; main publishes to Docker Hub and starts the staging promotion.
-      ['admin-api', 'admin-web', 'goals-service', 'recording-service', 'review-service', 'corpus-service', 'notification-service'].each { app ->
+      ['admin-api', 'admin-web', 'goals-service', 'recording-service', 'review-service', 'corpus-service', 'notification-service', 'audio-cleaning-service'].each { app ->
         multibranchPipelineJob("^${app}-ci") {
           description("Managed by JCasC and Job DSL. Builds every branch of ^${app}.")
           branchSources {

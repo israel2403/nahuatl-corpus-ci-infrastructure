@@ -78,6 +78,8 @@ spec:
                   optional: true
             - name: IDENTITY_KAFKA_CA_PATH
               value: /etc/kafka-client/ca.crt
+            - name: IDENTITY_KAFKA_NOTIFICATIONS_ENABLED
+              value: "true"
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

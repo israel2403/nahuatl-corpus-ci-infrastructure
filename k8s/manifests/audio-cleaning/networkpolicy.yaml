@@ -1,0 +1,48 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: audio-cleaning}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dns, namespace: audio-cleaning}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# The worker only connects out: Kafka over mTLS and the S3 gateway. No ingress at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: worker-egress, namespace: audio-cleaning}
+spec:
+  podSelector:
+    matchLabels: {app: audio-cleaning-service}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kafka}
+          podSelector:
+            matchLabels: {strimzi.io/name: platform-kafka}
+      ports:
+        - {port: 9094, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: storage}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: seaweedfs
+              app.kubernetes.io/component: filer
+      ports:
+        - {port: 8333, protocol: TCP}

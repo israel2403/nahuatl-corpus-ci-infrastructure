@@ -107,6 +107,8 @@ spec:
         operations: [Read, Describe]
       - resource: {type: topic, name: review.verdicts, patternType: literal}
         operations: [Read, Describe]
+      - resource: {type: topic, name: audio.cleaned, patternType: literal}
+        operations: [Read, Describe]
       - resource: {type: group, name: corpus, patternType: literal}
         operations: [Read]
 ---
@@ -233,3 +235,25 @@ spec:
         operations: [Read, Describe]
       - resource: {type: group, name: logs-to-splunk, patternType: literal}
         operations: [Read]
+---
+# Phase 8b: the audio-cleaning worker. librdkafka, so a client certificate (listener mtls, 9094).
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: audio-cleaning-service
+  namespace: kafka
+  labels: {strimzi.io/cluster: platform}
+spec:
+  authentication: {type: tls}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: recording.contributions, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: audio-cleaning, patternType: literal}
+        operations: [Read]
+      - resource: {type: topic, name: audio.cleaned, patternType: literal}
+        operations: [Write, Describe]
+      # Write is enough for the idempotent producer (Kafka 4): no cluster ACL.
+      - resource: {type: topic, name: audio.cleaned.dlq, patternType: literal}
+        operations: [Write, Describe]

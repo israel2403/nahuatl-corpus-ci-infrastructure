@@ -126,3 +126,22 @@ spec:
           for: 15m
           labels: {severity: warning}
           annotations: {summary: "{{ $labels.consumergroup }} is behind by more than 2000 log lines for 15 minutes"}
+    # Phase 8b: the audio-cleaning worker.
+    - name: audio-cleaning
+      rules:
+        - alert: AudioCleaningDeadLetters
+          # A take could not be cleaned: read audio.cleaned.dlq (README, "Audio-cleaning worker").
+          expr: sum(delta(kafka_topic_partition_current_offset{topic="audio.cleaned.dlq"}[30m])) > 0
+          labels: {severity: warning}
+          annotations: {summary: "{{ $value }} take(s) went to audio.cleaned.dlq in the last 30 minutes"}
+        - alert: AudioCleaningBehind
+          # A take is cleaned in seconds; a lag that lasts means storage is unreachable or the worker is stuck.
+          expr: sum(clamp_min(kafka_consumergroup_lag{consumergroup="audio-cleaning"}, 0)) > 0
+          for: 15m
+          labels: {severity: warning}
+          annotations: {summary: "The audio-cleaning worker has had {{ $value }} unread events for 15 minutes"}
+        - alert: AudioCleaningWorkerDown
+          expr: sum(kube_deployment_status_replicas_available{namespace="audio-cleaning", deployment="audio-cleaning-service"}) < 1
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: "The audio-cleaning worker has had no ready pod for 10 minutes"}

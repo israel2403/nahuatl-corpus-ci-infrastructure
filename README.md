@@ -935,6 +935,45 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
     API answers 404). One more `docker compose restart jenkins-controller` loads it. Check with
     `/api/json?tree=jobs[fullName]`.
 
+## Audio-cleaning worker (phase 8b)
+
+Every take that recording-service stores gets a noise-reduced copy:
+
+```text
+recording.contributions --TakeStored--> audio-cleaning-service --TakeCleaned--> audio.cleaned --> corpus-service
+                                         |            \--TakeCleaningFailed--> audio.cleaned.dlq
+                     reads s3://recordings/original/...   writes s3://cleaned/<method>/aa/bb/<sha>.wav
+```
+
+- **Where:** Deployment `audio-cleaning-service` in namespace `audio-cleaning`, on rocky2 (tier
+  platform), one pod, `Recreate` rollouts. It is the
+  [audio-cleaning-service](https://github.com/israel2403/audio-cleaning-service) image started with
+  `python -m audio_cleaning.worker`; the HTTP API in the same image is not deployed.
+- **Access:**
+  - Kafka user `audio-cleaning-service` (client certificate, listener 9094), allowed to read
+    `recording.contributions` as group `audio-cleaning` and write `audio.cleaned` and `audio.cleaned.dlq`.
+    corpus-service may read `audio.cleaned`.
+  - S3 identity `audio-cleaning`: read `recordings`, read and write `cleaned`.
+  - Network policies: no ingress; egress only to the broker on 9094 and the S3 gateway on 8333.
+- **Install** (after the KafkaUser and topics in `k8s/manifests/kafka/` are applied):
+  `scripts/install-audio-cleaning.sh`. It copies the client certificate and S3 key pair into the
+  namespace as Secrets `kafka-client` and `s3-client`, without printing them.
+- **Delivery:** at least once. Offsets are committed after the output is acknowledged. A replay
+  reuses the stored copy and repeats the same event id, so corpus-service drops it.
+- **Failures:**
+  - storage unreachable: the worker retries the same take (2 to 60 s apart) and stays healthy, and
+    `AudioCleaningBehind` fires after 15 minutes;
+  - a take that can never be cleaned (missing or corrupt original, unsupported audio, invalid
+    event): one record on `audio.cleaned.dlq` with the error code, contribution, take number and
+    source offset, and `AudioCleaningDeadLetters` fires;
+  - no ready pod for 10 minutes: `AudioCleaningWorkerDown`.
+- **Reading the DLQ:** in Kafka UI, topic `audio.cleaned.dlq` (its user may read every topic).
+  Records hold ids, codes and offsets only, never audio.
+  To retry after fixing the cause, reset group `audio-cleaning` on `recording.contributions` to the
+  `source.offset` in the record; takes already cleaned are not cleaned again.
+- **Health:** the worker touches `/tmp/worker-heartbeat` at least every 5 s; the startup, readiness
+  and liveness probes check its age.
+
 ## Service pipelines
 
 recording, review, corpus, goals and notifications build like the admin apps:
@@ -956,6 +995,9 @@ recording, review, corpus, goals and notifications build like the admin apps:
     (`k8s/manifests/<namespace>/rbac-jenkins.yaml`).
 - **Keep manifests in step:** after a promotion, pin the new digest in the service's manifest.
 - **Pull requests:** GitHub Actions runs the same Gradle build as a check.
+- **audio-cleaning-service** (Python) differs: Trivy only; lint, mypy and pytest run in the
+  Dockerfile's `test` stage, since the agent has no Python; the smoke test checks the API and that
+  the worker keeps running with no broker; the promotion targets the worker in `audio-cleaning`.
 - **rocky2 needs internet to pull images.** If its USB uplink drops, promotions to corpus, goals
   and notifications fail and roll back.
 

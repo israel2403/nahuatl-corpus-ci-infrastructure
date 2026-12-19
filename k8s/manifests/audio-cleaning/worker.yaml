@@ -1,0 +1,93 @@
+# Phase 8b: the audio-cleaning Kafka worker. It reads TakeStored from recording.contributions,
+# writes cleaned copies to the `cleaned` bucket and publishes TakeCleaned to audio.cleaned
+# (failures to audio.cleaned.dlq). No Service: nothing connects to it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audio-cleaning-service
+  namespace: audio-cleaning
+spec:
+  replicas: 1
+  # One consumer at a time: the old pod leaves the group before the new one joins.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: audio-cleaning-service
+  template:
+    metadata:
+      labels:
+        app: audio-cleaning-service
+    spec:
+      nodeSelector: {tier: platform}
+      tolerations:
+        - {key: nahuatl.dev/internal, operator: Equal, value: "true", effect: NoSchedule}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: audio-cleaning-service
+          image: israelhf24/audio-cleaning-service@sha256:7cde73a0a36a9dc6f9d3eddc01ad76d7cd2da60777eda412e206975d8837f68e
+          imagePullPolicy: IfNotPresent
+          command: [/app/.venv/bin/python, -m, audio_cleaning.worker]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - {name: CLEANING_WORKER_KAFKA_BOOTSTRAP, value: platform-kafka-bootstrap.kafka.svc:9094}
+            - {name: CLEANING_WORKER_S3_ENDPOINT, value: http://storage-filer.storage.svc:8333}
+            - {name: LOG_ENVIRONMENT, value: staging}
+            # numpy/scipy thread pools: one take at a time, sized to the CPU it may use.
+            - {name: OMP_NUM_THREADS, value: "2"}
+            - {name: OPENBLAS_NUM_THREADS, value: "2"}
+          # The worker touches the heartbeat at least every 5 s, also while it waits to retry.
+          startupProbe:
+            exec:
+              command: [/app/.venv/bin/python, -c, &heartbeat "import os,sys,time; sys.exit(time.time() - os.path.getmtime('/tmp/worker-heartbeat') > 60)"]
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            exec:
+              command: [/app/.venv/bin/python, -c, *heartbeat]
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: [/app/.venv/bin/python, -c, *heartbeat]
+            periodSeconds: 15
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - {name: kafka-client, mountPath: /etc/kafka-client, readOnly: true}
+            - {name: s3-client, mountPath: /etc/s3-client, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: kafka-client
+          secret:
+            secretName: kafka-client
+            defaultMode: 0440
+            items:
+              - {key: ca.crt, path: ca.crt}
+              - {key: user.crt, path: user.crt}
+              - {key: user.key, path: user.key}
+        - name: s3-client
+          secret:
+            secretName: s3-client
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

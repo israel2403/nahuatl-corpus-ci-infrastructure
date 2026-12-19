@@ -23,6 +23,9 @@ data:
         auto_offset_reset: earliest
         tls: {enabled: true, ca_file: /etc/kafka-client/ca.crt, crt_file: /etc/kafka-client/user.crt, key_file: /etc/kafka-client/user.key}
         decoding: {codec: json}
+      # Phase 7b: Vector's own counters, scraped by Prometheus (dropped events, sink errors).
+      internal:
+        type: internal_metrics
     transforms:
       prepare:
         type: remap
@@ -43,6 +46,12 @@ data:
         encoding: {codec: json}
         out_of_order_action: accept
         healthcheck: {enabled: false}
+      metrics:
+        type: prometheus_exporter
+        inputs: [internal]
+        address: 0.0.0.0:9598
+        # Metrics are scraped, not delivered: nothing to acknowledge.
+        acknowledgements: {enabled: false}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -68,6 +77,9 @@ data:
         auto_offset_reset: earliest
         tls: {enabled: true, ca_file: /etc/kafka-client/ca.crt, crt_file: /etc/kafka-client/user.crt, key_file: /etc/kafka-client/user.key}
         decoding: {codec: json}
+      # Phase 7b: Vector's own counters, scraped by Prometheus (dropped events, sink errors).
+      internal:
+        type: internal_metrics
     transforms:
       prepare:
         type: remap
@@ -103,6 +115,12 @@ data:
         encoding: {except_fields: [log_id]}
         auth: {strategy: basic, user: fluent_bit, password: "SECRET[writer.password]"}
         tls: {ca_file: /etc/log-ca/ca.crt, verify_hostname: true}
+      metrics:
+        type: prometheus_exporter
+        inputs: [internal]
+        address: 0.0.0.0:9598
+        # Metrics are scraped, not delivered: nothing to acknowledge.
+        acknowledgements: {enabled: false}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -117,7 +135,7 @@ spec:
   template:
     metadata:
       labels: {app.kubernetes.io/name: logs-to-loki}
-      annotations: {config-revision: "1"}
+      annotations: {config-revision: "3"}
     spec:
       nodeSelector: {tier: apps}
       automountServiceAccountToken: false
@@ -131,6 +149,8 @@ spec:
         - name: vector
           image: timberio/vector:0.64.0-distroless-libc@sha256:f75f686abdee401e65ea3c09f8d7cb404ee26b06716ff205b83c2835ceba1ad3
           args: [--config, /etc/vector/vector.yaml]
+          ports:
+            - {name: metrics, containerPort: 9598}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
@@ -163,7 +183,7 @@ spec:
   template:
     metadata:
       labels: {app.kubernetes.io/name: logs-to-opensearch}
-      annotations: {config-revision: "1"}
+      annotations: {config-revision: "3"}
     spec:
       nodeSelector: {tier: apps}
       automountServiceAccountToken: false
@@ -177,6 +197,8 @@ spec:
         - name: vector
           image: timberio/vector:0.64.0-distroless-libc@sha256:f75f686abdee401e65ea3c09f8d7cb404ee26b06716ff205b83c2835ceba1ad3
           args: [--config, /etc/vector/vector.yaml]
+          ports:
+            - {name: metrics, containerPort: 9598}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}

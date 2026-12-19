@@ -413,3 +413,407 @@ data:
         }
       ]
     }
+  logs.json: |
+    {
+      "uid": "platform-logs",
+      "title": "Log pipeline and OpenSearch",
+      "schemaVersion": 39,
+      "refresh": "1m",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Cluster status",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "not green",
+                      "color": "red"
+                    },
+                    "1": {
+                      "text": "green",
+                      "color": "green"
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(elasticsearch_cluster_health_status{color=\"green\"}) or vector(0)",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Data disk used",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 70
+                  },
+                  {
+                    "color": "red",
+                    "value": 80
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (1 - min(elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "JVM heap used",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 70
+                  },
+                  {
+                    "color": "red",
+                    "value": 80
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * max(elasticsearch_jvm_memory_used_bytes{area=\"heap\"} / elasticsearch_jvm_memory_max_bytes{area=\"heap\"})",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Unassigned shards",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(elasticsearch_cluster_health_unassigned_shards)",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "title": "Documents indexed per second",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 4,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(elasticsearch_indices_indexing_index_total[5m]))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              },
+              "legendFormat": "indexed"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "Write rejections in 10 minutes",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 4,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (type) (increase(elasticsearch_thread_pool_rejected_count{type=~\"write|bulk|search\"}[10m]))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              },
+              "legendFormat": "{{type}}"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "Log lines sent per second, by store",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 12,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (component_id) (rate(vector_component_sent_events_total{component_kind=\"sink\", component_id=~\"loki|opensearch\"}[5m]))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              },
+              "legendFormat": "{{component_id}}"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "title": "Log lines dropped in 10 minutes",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 12,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (pod, component_id) (increase(vector_component_discarded_events_total{intentional=\"false\"}[10m]))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              },
+              "legendFormat": "{{pod}} {{component_id}}"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "title": "Kafka lag of the log forwarders",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 20,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (consumergroup) (clamp_min(kafka_consumergroup_lag{consumergroup=~\"logs-to-loki|logs-to-opensearch\"}, 0))",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              },
+              "legendFormat": "{{consumergroup}}"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "title": "Log store size on disk",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "platform-prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 20,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(elasticsearch_indices_store_size_bytes)",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "platform-prometheus"
+              },
+              "legendFormat": "OpenSearch"
+            }
+          ]
+        }
+      ]
+    }

@@ -256,6 +256,55 @@ The observability installer copies the certificates and starts the forwarders be
 Fluent Bit, so the Kafka cluster, topic and users must exist first. The consumer
 groups are exported as `kafka_consumergroup_lag{consumergroup=~"logs-to-.*"}`.
 
+### OpenSearch and log pipeline metrics (phase 7b)
+
+- **OpenSearch exporter.** `opensearch-exporter` (prometheus-community
+  elasticsearch-exporter, in `observability`) logs in as `metrics_reader`. That user may
+  only read cluster health and node stats (role `metrics_reader`, `cluster_monitor`); it
+  gets 403 on log indices. Its password is in Secret `observability-metrics-reader`.
+- **Forwarder metrics.** Both Vector forwarders export their own counters on port
+  9598 (sent, discarded and errored events).
+- **Dashboard.** Grafana → Platform metrics → "Log pipeline and OpenSearch".
+- **Alerts** (group `logs`): `OpenSearchMetricsDown`, `OpenSearchNotGreen` (10 min),
+  `OpenSearchDiskAbove80Percent`, `OpenSearchWriteRejections`, `LogsDropped` (a store
+  rejected documents, for example a mapping conflict) and `LogsConsumerLagHigh` (more
+  than 2000 lines behind for 15 min).
+- **Managing OpenSearch users.** `plugins.security.restapi.roles_enabled: [all_access]`
+  lets the `admin` user call the security REST API (`_plugins/_security/api/...`). The
+  bootstrap Secret `observability-opensearch-security` is only read when the security
+  index is created; a user added through the API must also be added to that Secret.
+
+### Splunk Free study (phase 7c)
+
+Splunk Free 10.6 runs in namespace `splunk` on rocky2, fed from `logs.raw` by a third
+Vector forwarder, `logs-to-splunk` (Kafka user and group `logs-to-splunk`). Fluent Bit
+and the other two forwarders were not changed. The owner accepted the Splunk General
+Terms and licence for this study on 2026-12-19.
+
+- **Volume.** Lines from the `kafka` namespace (the broker's own logs, about two thirds of
+  all lines) are not sent, to stay under the Free licence's 500 MB a day.
+- **No login.** The Free licence has no authentication: whoever reaches the web UI is
+  admin. The pod accepts only HEC (8088, TLS with a private CA) from `logs-to-splunk`,
+  and has no egress except DNS. The UI is opened only through a port-forward:
+
+  ```sh
+  ssh -L 18000:localhost:18000 rocky \
+    'sudo -n /usr/local/bin/k3s kubectl -n splunk port-forward pod/splunk-0 18000:8000'
+  # then open http://localhost:18000 on this machine
+  ```
+- **Secrets** (`scripts/provision-splunk-secrets.sh`): `splunk-admin` (the password the
+  image requires at first start), `splunk-hec` (token) and `splunk-hec-tls` (HEC
+  certificate; the CA key is discarded after signing). The forwarder gets the token and
+  CA in `observability/splunk-hec`.
+- **Stop when not studying** (it uses up to 3 GiB on rocky2). The forwarder's offset
+  waits in Kafka for 24 h:
+
+  ```sh
+  sudo -n /usr/local/bin/k3s kubectl -n observability scale deployment/logs-to-splunk --replicas=0
+  sudo -n /usr/local/bin/k3s kubectl -n splunk scale statefulset/splunk --replicas=0
+  ```
+  Start again with `--replicas=1`, Splunk first.
+
 ### Structured logs and request IDs (phase 1b)
 
 Apply the phase 1b service, Kong and Fluent Bit changes after the **16 December

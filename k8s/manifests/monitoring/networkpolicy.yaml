@@ -105,3 +105,28 @@ spec:
             matchLabels: {app.kubernetes.io/name: prometheus}
       ports:
         - {port: 9090, protocol: TCP}
+---
+# Phase 7b: the OpenSearch exporter and the log forwarders' metrics, in observability.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-observability, namespace: monitoring}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: observability}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: opensearch-exporter}
+      ports:
+        - {port: 9114, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: observability}
+          podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [logs-to-loki, logs-to-opensearch]}
+      ports:
+        - {port: 9598, protocol: TCP}

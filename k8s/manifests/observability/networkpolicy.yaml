@@ -61,6 +61,9 @@ spec:
     - podSelector:
         matchLabels:
           app.kubernetes.io/name: logs-to-opensearch
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: opensearch-exporter
     ports:
     - port: 9200
       protocol: TCP
@@ -313,4 +316,68 @@ spec:
           - opensearch
     ports:
     - port: 9200
+      protocol: TCP
+---
+# Phase 7b: Prometheus scrapes the OpenSearch exporter, which reads OpenSearch's monitoring APIs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opensearch-exporter
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: opensearch-exporter
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 9114
+      protocol: TCP
+  egress:
+  - to:
+    - podSelector:
+        matchExpressions:
+        - key: app.kubernetes.io/instance
+          operator: In
+          values:
+          - opensearch
+    ports:
+    - port: 9200
+      protocol: TCP
+---
+# Phase 7b: Prometheus scrapes the log forwarders' own metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: logs-forwarders-metrics
+  namespace: observability
+spec:
+  podSelector:
+    matchExpressions:
+    - key: app.kubernetes.io/name
+      operator: In
+      values:
+      - logs-to-loki
+      - logs-to-opensearch
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 9598
       protocol: TCP

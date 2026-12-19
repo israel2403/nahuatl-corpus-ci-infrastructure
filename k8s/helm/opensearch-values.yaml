@@ -28,6 +28,8 @@ config:
     network.host: 0.0.0.0
     plugins.security.allow_default_init_securityindex: true
     plugins.security.nodes_dn: ["CN=opensearch"]
+    # Phase 7b: only all_access (the admin user) may manage users and roles over the REST API.
+    plugins.security.restapi.roles_enabled: ["all_access"]
     plugins.security.ssl.transport.pemcert_filepath: log-tls/tls.crt
     plugins.security.ssl.transport.pemkey_filepath: log-tls/tls.key
     plugins.security.ssl.transport.pemtrustedcas_filepath: log-tls/ca.crt

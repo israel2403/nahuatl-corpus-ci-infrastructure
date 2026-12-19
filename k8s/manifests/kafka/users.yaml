@@ -11,6 +11,9 @@ spec:
     acls:
       - resource: {type: topic, name: identity.users, patternType: literal}
         operations: [Write, Describe]
+      # Account notices (a phone signed out by an admin), relayed from identity's outbox.
+      - resource: {type: topic, name: notifications.requested, patternType: literal}
+        operations: [Write, Describe]
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser

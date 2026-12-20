@@ -93,6 +93,7 @@ spec:
   template:
     metadata: {labels: {app: app-downloads}}
     spec:
+      nodeSelector: {tier: apps}  # the volume stays on rocky; rocky2's Wi-Fi comes and goes
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
       containers:

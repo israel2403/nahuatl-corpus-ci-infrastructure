@@ -103,3 +103,21 @@ spec:
             matchLabels: {app: identity-service}
       ports:
         - {port: 8080, protocol: TCP}
+---
+# Kong reaches admin-api only for the public latest-release route (the Ingress allows nothing else), and the
+# APK file server. The file server itself may not open any connection (default-deny egress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: app-releases-from-kong, namespace: admin-staging}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [admin-api, app-downloads]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kong}
+      ports:
+        - {port: 3000, protocol: TCP}
+        - {port: 8080, protocol: TCP}

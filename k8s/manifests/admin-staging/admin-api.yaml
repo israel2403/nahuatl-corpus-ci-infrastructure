@@ -51,6 +51,8 @@ spec:
             - {name: KAFKA_CA_PATH, value: /var/run/kafka/ca.crt}
             - {name: IDENTITY_JWKS_URI, value: http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks}
             - {name: IDENTITY_URL, value: http://identity-service.identity-staging.svc.cluster.local}
+            # The app only downloads updates from this host (path /app/tepetl-<versionCode>.apk).
+            - {name: APP_DOWNLOAD_HOST, value: nahuatl-api.duckdns.org}
           ports:
             - {name: http, containerPort: 3000}
           lifecycle:

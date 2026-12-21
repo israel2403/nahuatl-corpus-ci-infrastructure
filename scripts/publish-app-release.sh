@@ -2,6 +2,7 @@
 # Publishes a new Tepetl APK: copies it to the download server, then registers the release in admin-api so
 # the apps see it at GET /api/v1/app-releases/latest. Run it from a machine with ssh access to the cluster.
 #   scripts/publish-app-release.sh <apk> <versionCode> <versionName> <minVersionCode> "<notas en español>"
+# A minVersionCode above the current one forces older apps to update (identity answers 426 below it).
 # The admin password is asked for without echo and only sent to identity; nothing secret is written to disk.
 set +x
 set -euo pipefail
@@ -87,4 +88,16 @@ $notes"
 unset token
 # The stable link for first installs (WhatsApp invites) follows the newest published release.
 kc -n admin-staging exec "$pod" -- sh -c "cp /srv/app/tepetl-$code.apk /srv/app/.tepetl.apk && mv /srv/app/.tepetl.apk /srv/app/tepetl.apk"
+# A release that raises the minimum also raises identity's gate, so phones below it get "Actualiza la app" at their
+# next sign-in or token refresh (within about 15 minutes of use). The gate only goes up, never down.
+gate=$(kc -n identity-staging get configmap identity-app-policy --ignore-not-found -o 'jsonpath={.data.minVersionCode}')
+if (( min > ${gate:-0} )); then
+    kc -n identity-staging create configmap identity-app-policy --from-literal=minVersionCode="$min" \
+        --dry-run=client -o yaml | kc apply -f - >/dev/null
+    kc -n identity-staging rollout restart deployment/identity-service >/dev/null
+    kc -n identity-staging rollout status deployment/identity-service --timeout=5m >/dev/null
+    printf 'Minimum version now %s: older apps must update.\n' "$min"
+else
+    printf 'Minimum version unchanged (%s).\n' "${gate:-0}"
+fi
 curl -fsS "$api/api/v1/app-releases/latest" | python3 -c 'import json,sys; a=json.load(sys.stdin)["data"]["attributes"]; print("Latest now:", a["versionCode"], a["versionName"])'

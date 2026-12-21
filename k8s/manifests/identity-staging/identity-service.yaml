@@ -63,6 +63,14 @@ spec:
                 secretKeyRef:
                   name: identity-app
                   key: security-password
+            # Minimum app versionCode for sign-in and refresh (426 below it). The ConfigMap is not in git: it is
+            # written by scripts/publish-app-release.sh when a release raises the minimum. Absent means 0 (off).
+            - name: IDENTITY_APP_MIN_VERSION_CODE
+              valueFrom:
+                configMapKeyRef:
+                  name: identity-app-policy
+                  key: minVersionCode
+                  optional: true
             - name: IDENTITY_JWT_PRIVATE_KEY_LOCATION
               value: file:/etc/identity/jwt/private.pem
             - name: IDENTITY_KAFKA_ENABLED

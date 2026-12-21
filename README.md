@@ -898,7 +898,6 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
   generated into Secret `identity-bootstrap-admin` in `identity-staging` and never printed; read it
   on rocky with
   `sudo -n /usr/local/bin/k3s kubectl -n identity-staging get secret identity-bootstrap-admin -o jsonpath='{.data.password}' | base64 -d`.
-- **No public route yet.** There is no Ingress; open the console with the port-forward below.
 - **CI and deploy.**
   - Jenkins multibranch jobs `admin-api-ci` and `admin-web-ci` scan GitHub every 2 minutes and
     build every branch: Trivy source scan, Docker build with lint and tests inside, Trivy image
@@ -912,10 +911,32 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
   `admin-api.yaml` and `admin-web.yaml`, then:
 
   ```sh
-  sudo -n /usr/local/bin/k3s kubectl apply -f k8s/manifests/admin-staging/
+  cd k8s/manifests/admin-staging
+  sudo -n /usr/local/bin/k3s kubectl apply -f namespace.yaml
+  sudo -n /usr/local/bin/k3s kubectl apply -f networkpolicy.yaml
+  sudo -n /usr/local/bin/k3s kubectl apply -f admin-api.yaml -f admin-web.yaml -f rbac-jenkins.yaml -f app-releases.yaml
   ```
 
-- **Open the console** from a workstation (two terminals):
+- **Public console (owner opt-in).** Never apply the whole directory. Both Secrets must exist
+  before applying `admin-public.yaml` or KIC can reject the entire configuration update,
+  affecting every route. Keep the NetworkPolicies in place on fresh installs.
+  1. From the repo root run `scripts/set-admin-lock.sh` (SSH to rocky by default, or set
+     `KUBECTL` for another client). Press Enter for username `tepetl` or choose your own.
+     Enter a password of at least 16 characters twice. Repeat to change credentials.
+     Add `--rotate-session` to invalidate existing lock cookies and sign everyone out of the lock.
+  2. After the script succeeds, on rocky run
+     `sudo -n /usr/local/bin/k3s kubectl apply -f k8s/manifests/admin-staging/admin-public.yaml`.
+  3. The owner then runs
+     `sudo -n /usr/local/bin/k3s kubectl apply -f k8s/manifests/admin-staging/networkpolicy.yaml`.
+  4. In a fresh private window open https://nahuatl-api.duckdns.org/admin/ and cancel the
+     Basic prompt. Expect 401 there, at `/admin` and under `/admin/assets/`. Without cookies,
+     `/api/v1/admin/health` must return JSON:API 401 with “Open /admin/ first.”
+     Pass Basic, verify the console loads, then sign in as an ADMIN and check that data loads.
+     The lock cookie lets the API use the identity Bearer token.
+  5. To close public access run
+     `sudo -n /usr/local/bin/k3s kubectl -n admin-staging delete ingress admin-console admin-console-api`
+     and verify both routes are gone. Reapplying `admin-public.yaml` reopens them.
+- **Open the console by port-forward** from a workstation (two terminals):
 
   ```sh
   ssh -N -L 127.0.0.1:8088:127.0.0.1:8088 rocky

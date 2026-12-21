@@ -33,7 +33,16 @@ sha=$(sha256sum "$apk" | cut -d' ' -f1)
 size=$(stat -c %s "$apk")
 
 pod=$(kc -n admin-staging get pod -l app=app-downloads -o 'jsonpath={.items[0].metadata.name}')
-kc -n admin-staging exec -i "$pod" -- sh -c "cat > /srv/app/.upload-$code" < "$apk"
+# Streaming the APK into "kubectl exec -i" over ssh truncates it (kubectl closes when its input ends), so the
+# APK goes to rocky with scp first and into the pod with kubectl cp from there.
+if [[ -n ${KUBECTL:-} ]]; then
+    kc -n admin-staging cp "$apk" "$pod:/srv/app/.upload-$code"
+else
+    staged=$(ssh rocky mktemp)
+    scp -q "$apk" "rocky:$staged"
+    kc -n admin-staging cp "$staged" "$pod:/srv/app/.upload-$code" || { ssh rocky rm -f "$staged"; exit 1; }
+    ssh rocky rm -f "$staged"
+fi
 remote=$(kc -n admin-staging exec "$pod" -- sha256sum "/srv/app/.upload-$code" | cut -d' ' -f1)
 [[ $remote == "$sha" ]] || { printf 'Upload corrupted (hash differs); nothing published.\n' >&2; exit 1; }
 kc -n admin-staging exec "$pod" -- sh -c "mv /srv/app/.upload-$code /srv/app/tepetl-$code.apk"

@@ -13,22 +13,30 @@ if [[ $# != 5 ]]; then
 fi
 apk=$1 code=$2 name=$3 min=$4 notes=$5
 api=https://nahuatl-api.duckdns.org
-kubectl=${KUBECTL:-"ssh rocky sudo -n /usr/local/bin/k3s kubectl"}
+# kubectl on the cluster through ssh. ssh joins its arguments into one remote command line, so each argument is
+# quoted here; otherwise rocky's shell would run redirections like "cat > file" on rocky instead of in the pod.
+kc() {
+    if [[ -n ${KUBECTL:-} ]]; then $KUBECTL "$@"; return; fi
+    local quoted
+    quoted=$(printf '%q ' "$@")
+    ssh rocky "sudo -n /usr/local/bin/k3s kubectl $quoted"
+}
 [[ -f $apk ]] || { printf 'No such file: %s\n' "$apk" >&2; exit 2; }
 [[ $code =~ ^[1-9][0-9]{0,8}$ && $min =~ ^[0-9]{1,9}$ && $min -le $code ]] || { printf 'Bad version numbers.\n' >&2; exit 2; }
-if command -v apksigner >/dev/null; then
-    apksigner verify --print-certs "$apk" | grep -m1 'certificate SHA-256 digest' || { printf 'APK is not signed.\n' >&2; exit 1; }
+apksigner=$(command -v apksigner || ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+if [[ -n $apksigner ]]; then
+    "$apksigner" verify --print-certs "$apk" | grep -m1 'certificate SHA-256 digest' || { printf 'APK is not signed.\n' >&2; exit 1; }
 else
     printf 'Note: apksigner not found; the APK signature was not checked here (Android checks it on install).\n' >&2
 fi
 sha=$(sha256sum "$apk" | cut -d' ' -f1)
 size=$(stat -c %s "$apk")
 
-pod=$($kubectl -n admin-staging get pod -l app=app-downloads -o 'jsonpath={.items[0].metadata.name}')
-$kubectl -n admin-staging exec -i "$pod" -- sh -c "cat > /srv/app/.upload-$code" < "$apk"
-remote=$($kubectl -n admin-staging exec "$pod" -- sha256sum "/srv/app/.upload-$code" | cut -d' ' -f1)
+pod=$(kc -n admin-staging get pod -l app=app-downloads -o 'jsonpath={.items[0].metadata.name}')
+kc -n admin-staging exec -i "$pod" -- sh -c "cat > /srv/app/.upload-$code" < "$apk"
+remote=$(kc -n admin-staging exec "$pod" -- sha256sum "/srv/app/.upload-$code" | cut -d' ' -f1)
 [[ $remote == "$sha" ]] || { printf 'Upload corrupted (hash differs); nothing published.\n' >&2; exit 1; }
-$kubectl -n admin-staging exec "$pod" -- sh -c "mv /srv/app/.upload-$code /srv/app/tepetl-$code.apk"
+kc -n admin-staging exec "$pod" -- sh -c "mv /srv/app/.upload-$code /srv/app/tepetl-$code.apk"
 curl -fsS -o /dev/null "$api/app/tepetl-$code.apk" -r 0-0 || { printf 'The file is not reachable at %s\n' "$api/app/tepetl-$code.apk" >&2; exit 1; }
 
 read -r -p 'Admin email: ' email
@@ -45,7 +53,7 @@ $api")
 unset password
 
 # admin-api's publish route is not public: reach it through a short-lived port-forward over ssh.
-ip=$($kubectl -n admin-staging get svc admin-api -o 'jsonpath={.spec.clusterIP}')
+ip=$(kc -n admin-staging get svc admin-api -o 'jsonpath={.spec.clusterIP}')
 ssh -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18092:"$ip":3000 rocky
 trap 'pkill -f "18092:$ip:3000" || true' EXIT
 python3 -c '
@@ -69,5 +77,5 @@ $size
 $notes"
 unset token
 # The stable link for first installs (WhatsApp invites) follows the newest published release.
-$kubectl -n admin-staging exec "$pod" -- sh -c "cp /srv/app/tepetl-$code.apk /srv/app/.tepetl.apk && mv /srv/app/.tepetl.apk /srv/app/tepetl.apk"
+kc -n admin-staging exec "$pod" -- sh -c "cp /srv/app/tepetl-$code.apk /srv/app/.tepetl.apk && mv /srv/app/.tepetl.apk /srv/app/tepetl.apk"
 curl -fsS "$api/api/v1/app-releases/latest" | python3 -c 'import json,sys; a=json.load(sys.stdin)["data"]["attributes"]; print("Latest now:", a["versionCode"], a["versionName"])'

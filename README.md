@@ -807,9 +807,8 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
 - **No public route yet.** admin-api has no login until the ADMIN JWT from identity guards it,
   so there is no Ingress. NetworkPolicies allow only web → api and DNS.
 - **CI and deploy.**
-  - Jenkins multibranch jobs `admin-api-ci` and `admin-web-ci` scan GitHub every 2 minutes and
-    build every branch: Trivy source scan, Docker build with lint and tests inside, Trivy image
-    scan, smoke test.
+  - For the admin console, `admin-api-ci` and `admin-web-ci` run a Trivy source scan, a Docker
+    build with lint and tests, a Trivy image scan and a smoke test on every branch.
   - On `main` they push `israelhf24/<app>:sha-<commit>-build-<n>` and start
     `staging/<app>-promote`, which checks the build's provenance, sets the image by digest and
     rolls back if the rollout fails.
@@ -830,8 +829,15 @@ JSON:API). Both run on rocky (`tier=apps`) in the `admin-staging` namespace.
   ```
 
   Then open `http://127.0.0.1:8088/`.
-- **Jenkins jobs** are defined in `docker/jenkins-controller/jenkins.yaml`. After changing it,
-  copy `docker/` to `/opt/nahuatl-ci/docker` on rocky, then run
+
+## Jenkins multibranch jobs
+
+`docker/jenkins-controller/jenkins.yaml` defines `<app>-ci` and `staging/<app>-promote` for
+`admin-api`, `admin-web`, `goals-service`, `recording-service`, `review-service`,
+`corpus-service`, `notification-service` and `audio-cleaning-service`. Jenkins scans GitHub
+every 2 minutes and builds every branch. Promotion reads artifacts from the `main` build.
+
+- After changing `jenkins.yaml`, copy `docker/` to `/opt/nahuatl-ci/docker` on rocky, then run
   `docker compose build jenkins-controller && docker compose up -d jenkins-controller`.
 - **After restarting the controller:**
   - The `staging` folder is re-declared at start-up, which drops its `staging-kubeconfig`
